@@ -30,7 +30,7 @@ const FILE_HINTS: [&str; 22] = [
 ];
 
 /// Noms d'outils acceptés par le filet de sécurité (JSON écrit dans le texte).
-const TOOL_NAMES: [&str; 4] = ["list_files", "read_file", "write_file", "search_files"];
+const TOOL_NAMES: [&str; 6] = ["list_files", "read_file", "write_file", "edit_file", "delete_file", "search_files"];
 
 /// Nombre maximal d'allers-retours outils par message.
 const MAX_STEPS: usize = 6;
@@ -72,6 +72,7 @@ pub enum ChatEvent {
     Started { id: String, tier: ModelTier, model: String, vision: bool },
     Delta { id: String, text: String },
     Tool { id: String, name: String, label: String },
+    ToolResult { id: String, name: String, ok: bool, message: String, undo_id: Option<u64> },
     Approval { id: String, approval_id: String, path: String, is_new: bool, diff: Vec<String> },
     Done { id: String },
     Error { id: String, message: String },
@@ -80,6 +81,9 @@ pub enum ChatEvent {
 /// Routage : projet > contexte ou prompt long > requête courte.
 /// En projet, une demande sur des fichiers ou du code ne descend jamais sous Moyen.
 pub fn route(prompt: &str, has_context: bool, project_active: bool) -> ModelTier {
+    if project_active && wants_write(prompt) {
+        return ModelTier::Complex;
+    }
     let lower = prompt.to_lowercase();
     let base = if PROJECT_WORDS.iter().any(|w| lower.contains(w)) {
         ModelTier::Complex
@@ -117,6 +121,21 @@ fn looks_like_filename(w: &str) -> bool {
         }
         None => false,
     }
+}
+
+/// Demande d'écriture de fichier (en projet, route en Complexe et déclenche la relance d'outil).
+const WRITE_WORDS: [&str; 12] = [
+    "écris", "ecris", "écrire", "crée", "créer", "sauvegarde", "enregistre",
+    "supprime", "supprimer", "modifie", "modifier", "remplace",
+];
+
+/// Relance envoyée quand le modèle répond en texte sans appeler write_file.
+const NUDGE: &str = "Tu DOIS appeler maintenant l'outil adapté (`write_file`, `edit_file` ou `delete_file`) avec ses paramètres. \
+Ne réponds pas en texte tant que l'outil n'a pas été appelé.";
+
+pub fn wants_write(prompt: &str) -> bool {
+    let lower = prompt.to_lowercase();
+    WRITE_WORDS.iter().any(|w| lower.contains(w)) || lower.contains("génère un fichier")
 }
 
 pub fn emit(app: &AppHandle, event: ChatEvent) {
@@ -203,6 +222,9 @@ async fn stream_chat(
     let fallback = tools_def.is_some();
     let url = format!("{base}/api/chat");
 
+    let write_intent = project.is_some() && wants_write(prompt);
+    let mut wrote = false;
+    let mut nudged = false;
     for _ in 0..MAX_STEPS {
         let mut body = json!({ "model": model, "stream": true, "messages": &messages });
         if let Some(defs) = &tools_def {
@@ -225,6 +247,11 @@ async fn stream_chat(
 
         let Some(root) = project.as_deref() else { break };
         if calls.is_empty() {
+            if write_intent && !wrote && !nudged {
+                nudged = true;
+                messages.push(json!({ "role": "user", "content": NUDGE }));
+                continue;
+            }
             break;
         }
 
@@ -240,7 +267,21 @@ async fn stream_chat(
                     label: tools::label(&name, &args),
                 },
             );
-            let result = tools::execute(app, approvals, &request.id, root, &name, &args).await;
+            let (result, undo_id) = tools::execute(app, approvals, &request.id, root, &name, &args).await;
+            let ok = !(result.starts_with("Erreur") || result.starts_with("Écriture refusée"));
+            if ok && matches!(name.as_str(), "write_file" | "edit_file" | "delete_file") {
+                wrote = true;
+            }
+            emit(
+                app,
+                ChatEvent::ToolResult {
+                    id: request.id.clone(),
+                    name: name.clone(),
+                    ok,
+                    message: result.lines().next().unwrap_or_default().to_string(),
+                    undo_id,
+                },
+            );
             messages.push(json!({ "role": "tool", "content": result }));
         }
     }
@@ -513,10 +554,12 @@ fn build_messages(request: &ChatRequest, project: Option<&str>, tree: Option<&st
     let mut system = PERSONA.to_string();
     if let Some(name) = project {
         system.push_str(&format!(
-            "\n\nProjet actif : « {name} ». Utilise les outils avec des chemins relatifs à la racine \
-du projet. N'invente jamais le contenu d'un fichier que tu n'as pas lu. Ne modifie un fichier que si \
-l'utilisateur le demande : l'écriture est soumise à sa validation. Appelle les outils via le mécanisme \
-d'appel d'outils ; n'écris jamais le JSON d'un appel dans ta réponse."
+            "\n\nProjet actif : « {name} ». Tous les chemins d'outils sont relatifs à la racine de ce projet, sans préfixer par son nom. \
+Autorisation : tu peux créer, modifier et supprimer des fichiers du projet actif sans demander confirmation. \
+Utilise edit_file pour une modification ciblée et write_file pour un fichier complet, et appelle-les dès le premier tour. \
+Pour une suppression, appelle delete_file : l'utilisateur la valide via la carte prévue. \
+N'affiche jamais le JSON d'un appel dans ta réponse. Une fois l'opération faite, confirme en une phrase. \
+N'invente jamais le contenu d'un fichier que tu n'as pas lu."
         ));
         if let Some(t) = tree {
             system.push_str(&format!(

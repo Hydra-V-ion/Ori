@@ -57,7 +57,7 @@ pub fn definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "write_file",
-                "description": "Crée ou remplace un fichier texte du projet. L'utilisateur doit valider l'écriture.",
+                "description": "Crée ou remplace un fichier texte du projet, directement.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -79,11 +79,40 @@ pub fn definitions() -> Value {
                     "required": ["query"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "edit_file",
+                "description": "Remplace un passage précis d'un fichier existant du projet, directement. old_text doit être copié exactement et n'apparaître qu'une fois.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Chemin relatif au projet" },
+                        "old_text": { "type": "string", "description": "Passage exact à remplacer" },
+                        "new_text": { "type": "string", "description": "Nouveau texte" }
+                    },
+                    "required": ["path", "old_text", "new_text"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "delete_file",
+                "description": "Supprime un fichier du projet. L'utilisateur valide la suppression.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "path": { "type": "string", "description": "Chemin relatif au projet" } },
+                    "required": ["path"]
+                }
+            }
         }
     ])
 }
 
-/// Exécute un outil. Les erreurs sont renvoyées au modèle comme résultat, pas comme panne.
+/// Exécute un outil. Retourne le texte pour le modèle et, si une modification a eu lieu,
+/// l'identifiant pour l'annuler.
 pub async fn execute(
     app: &AppHandle,
     approvals: &Approvals,
@@ -91,10 +120,10 @@ pub async fn execute(
     root: &str,
     name: &str,
     args: &Value,
-) -> String {
+) -> (String, Option<u64>) {
     match run(app, approvals, chat_id, root, name, args).await {
         Ok(out) => out,
-        Err(e) => format!("Erreur : {e}"),
+        Err(e) => (format!("Erreur : {e}"), None),
     }
 }
 
@@ -105,16 +134,16 @@ async fn run(
     root: &str,
     name: &str,
     args: &Value,
-) -> Result<String, String> {
+) -> Result<(String, Option<u64>), String> {
     let sb = Sandbox::open(root)?;
+    let plain = |r: Result<String, String>| -> Result<(String, Option<u64>), String> { r.map(|s| (s, None)) };
     match name {
-        "list_files" => sb.list(arg(args, "subpath").unwrap_or("")),
-        "read_file" => sb.read(arg(args, "path")?),
-        "search_files" => sb.search(arg(args, "query")?),
-        "write_file" => {
-            write_file_tool(app, approvals, chat_id, &sb, arg(args, "path")?, arg(args, "content")?)
-                .await
-        }
+        "list_files" => plain(sb.list(arg(args, "subpath").unwrap_or(""))),
+        "read_file" => plain(sb.read(arg(args, "path")?)),
+        "search_files" => plain(sb.search(arg(args, "query")?)),
+        "write_file" => write_file_tool(&sb, arg(args, "path")?, arg(args, "content")?),
+        "edit_file" => edit_file_tool(&sb, arg(args, "path")?, arg(args, "old_text")?, arg(args, "new_text")?),
+        "delete_file" => delete_file_tool(app, approvals, chat_id, &sb, arg(args, "path")?).await,
         other => Err(format!("outil inconnu : {other}")),
     }
 }
@@ -145,7 +174,17 @@ impl Sandbox {
     /// Relatif → absolu, en refusant chemins absolus, `..` et `.git`.
     fn relative(&self, rel: &str) -> Result<PathBuf, String> {
         let mut out = self.root.clone();
-        for c in Path::new(rel).components() {
+        let root_name = self.root.file_name().map(|n| n.to_os_string());
+        let parts: Vec<Component> = Path::new(rel).components().collect();
+        // « testIA/Fichier.java » dans le projet « testIA » : le préfixe redondant est retiré.
+        let strip_first = match (parts.first(), parts.len()) {
+            (Some(Component::Normal(first)), n) if n > 1 => root_name.as_deref() == Some(*first),
+            _ => false,
+        };
+        for (i, c) in parts.into_iter().enumerate() {
+            if strip_first && i == 0 {
+                continue;
+            }
             match c {
                 Component::Normal(s) => {
                     if s.to_string_lossy() == ".git" {
@@ -302,83 +341,117 @@ impl Sandbox {
     }
 }
 
-// ───────────────────────── Écriture validée ─────────────────────────
+// ───────────────────────── Modifications et annulation ─────────────────────────
 
-async fn write_file_tool(
+/// Une modification sur disque, avec le contenu précédent (None = fichier créé) pour l'annuler.
+struct Change {
+    id: u64,
+    path: PathBuf,
+    previous: Option<String>,
+}
+
+static CHANGES: Mutex<Vec<Change>> = Mutex::new(Vec::new());
+static CHANGE_SEQ: AtomicU64 = AtomicU64::new(1);
+const MAX_CHANGES: usize = 50;
+
+fn remember(path: PathBuf, previous: Option<String>) -> u64 {
+    let id = CHANGE_SEQ.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut list) = CHANGES.lock() {
+        list.push(Change { id, path, previous });
+        if list.len() > MAX_CHANGES {
+            list.remove(0);
+        }
+    }
+    id
+}
+
+/// Chemin affiché sans le préfixe `\\?\` de Windows.
+fn display_path(p: &Path) -> String {
+    p.to_string_lossy().trim_start_matches(r"\\?\").to_string()
+}
+
+/// Annule une modification récente : restaure le contenu précédent, ou supprime le fichier créé.
+#[tauri::command]
+pub fn undo_change(id: u64) -> Result<String, String> {
+    let mut list = CHANGES.lock().map_err(|e| e.to_string())?;
+    let pos = list
+        .iter()
+        .position(|c| c.id == id)
+        .ok_or_else(|| "annulation indisponible".to_string())?;
+    let change = list.remove(pos);
+    match change.previous {
+        Some(text) => fs::write(&change.path, text).map_err(|e| e.to_string())?,
+        None => fs::remove_file(&change.path).map_err(|e| e.to_string())?,
+    }
+    Ok(format!("Annulé : {}", display_path(&change.path)))
+}
+
+/// Écriture directe : pas de validation, annulable.
+fn write_file_tool(sb: &Sandbox, rel: &str, content: &str) -> Result<(String, Option<u64>), String> {
+    if content.len() > MAX_WRITE {
+        return Err("contenu trop long (limite 300 Ko)".into());
+    }
+    let target = sb.writable(rel)?;
+    let previous = if target.exists() {
+        Some(fs::read_to_string(&target).map_err(|_| "ancien fichier non texte".to_string())?)
+    } else {
+        None
+    };
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&target, content).map_err(|e| e.to_string())?;
+    let id = remember(target.clone(), previous);
+    Ok((
+        format!("Fichier écrit : {} ({} lignes)", display_path(&target), content.lines().count()),
+        Some(id),
+    ))
+}
+
+/// Modification ciblée : le passage doit exister une seule fois. Pas de validation, annulable.
+fn edit_file_tool(sb: &Sandbox, rel: &str, old: &str, new: &str) -> Result<(String, Option<u64>), String> {
+    if old.is_empty() {
+        return Err("old_text ne peut pas être vide".into());
+    }
+    let target = sb.existing(rel)?;
+    if !target.is_file() {
+        return Err("ce n'est pas un fichier".into());
+    }
+    let text = fs::read_to_string(&target).map_err(|_| "fichier non texte (UTF-8 requis)".to_string())?;
+    match text.matches(old).count() {
+        0 => return Err("old_text introuvable : recopie le passage exactement".into()),
+        1 => {}
+        n => return Err(format!("old_text apparaît {n} fois : ajoute du contexte pour le rendre unique")),
+    }
+    let updated = text.replacen(old, new, 1);
+    if updated.len() > MAX_WRITE {
+        return Err("fichier trop long après modification".into());
+    }
+    fs::write(&target, &updated).map_err(|e| e.to_string())?;
+    let id = remember(target.clone(), Some(text));
+    Ok((format!("Fichier modifié : {}", display_path(&target)), Some(id)))
+}
+
+/// Suppression : la seule action qui garde une validation (la carte liste le contenu supprimé).
+async fn delete_file_tool(
     app: &AppHandle,
     approvals: &Approvals,
     chat_id: &str,
     sb: &Sandbox,
     rel: &str,
-    content: &str,
-) -> Result<String, String> {
-    if content.len() > MAX_WRITE {
-        return Err("contenu trop long (limite 300 Ko)".into());
+) -> Result<(String, Option<u64>), String> {
+    let target = sb.existing(rel)?;
+    if !target.is_file() {
+        return Err("ce n'est pas un fichier".into());
     }
-    let target = sb.writable(rel)?;
-    let is_new = !target.exists();
-    let old = if is_new {
-        String::new()
-    } else {
-        fs::read_to_string(&target).map_err(|_| "ancien fichier non texte".to_string())?
-    };
-
-    let mut diff = line_diff(&old, content);
-    if diff.len() > MAX_DIFF_LINES {
-        let extra = diff.len() - MAX_DIFF_LINES;
-        diff.truncate(MAX_DIFF_LINES);
-        diff.push(format!("… {extra} lignes de plus"));
+    let text = fs::read_to_string(&target).map_err(|_| "fichier non texte : suppression refusée".to_string())?;
+    let diff: Vec<String> = text.lines().take(MAX_DIFF_LINES).map(|l| format!("- {l}")).collect();
+    if !request_approval(app, approvals, chat_id, &sb.rel(&target), false, diff).await {
+        return Ok(("Suppression refusée par l'utilisateur.".into(), None));
     }
-
-    // Rien n'est écrit (ni dossier créé) avant l'accord de l'utilisateur.
-    if !request_approval(app, approvals, chat_id, rel, is_new, diff).await {
-        return Ok("Écriture refusée par l'utilisateur.".to_string());
-    }
-
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    fs::write(&target, content).map_err(|e| e.to_string())?;
-    Ok(format!("Fichier écrit : {rel} ({} lignes)", content.lines().count()))
-}
-
-/// Diff compact : seules les lignes ajoutées (+) et supprimées (-) sont listées.
-fn line_diff(old: &str, new: &str) -> Vec<String> {
-    let a: Vec<&str> = old.lines().collect();
-    let b: Vec<&str> = new.lines().collect();
-    let (n, m) = (a.len(), b.len());
-    if n.saturating_mul(m) > 1_000_000 {
-        return vec![format!("(fichier trop gros pour un diff : {n} → {m} lignes)")];
-    }
-
-    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            lcs[i][j] = if a[i] == b[j] {
-                lcs[i + 1][j + 1] + 1
-            } else {
-                lcs[i + 1][j].max(lcs[i][j + 1])
-            };
-        }
-    }
-
-    let (mut i, mut j) = (0, 0);
-    let mut out = Vec::new();
-    while i < n && j < m {
-        if a[i] == b[j] {
-            i += 1;
-            j += 1;
-        } else if lcs[i + 1][j] >= lcs[i][j + 1] {
-            out.push(format!("- {}", a[i]));
-            i += 1;
-        } else {
-            out.push(format!("+ {}", b[j]));
-            j += 1;
-        }
-    }
-    out.extend(a[i..].iter().map(|l| format!("- {l}")));
-    out.extend(b[j..].iter().map(|l| format!("+ {l}")));
-    out
+    fs::remove_file(&target).map_err(|e| e.to_string())?;
+    let id = remember(target.clone(), Some(text));
+    Ok((format!("Fichier supprimé : {}", display_path(&target)), Some(id)))
 }
 
 async fn request_approval(
@@ -432,6 +505,8 @@ pub fn label(name: &str, args: &Value) -> String {
         }
         "read_file" => format!("Lecture de {}…", s("path")),
         "write_file" => format!("Écriture de {}…", s("path")),
+        "edit_file" => format!("Modification de {}…", s("path")),
+        "delete_file" => format!("Suppression de {}…", s("path")),
         "search_files" => format!("Recherche de « {} »…", s("query")),
         other => other.to_string(),
     }

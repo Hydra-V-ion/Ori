@@ -24,6 +24,7 @@ import {
   resolveApproval,
   sendChat,
   setActiveProject,
+  undoChange,
   type AppSettings,
   type Attachment,
   type ChatEvent,
@@ -53,6 +54,8 @@ interface Turn {
   raw: string;
   /** Texte complet de la réponse, pour l'historique. */
   full: string;
+  /** Dernière puce d'outil, mise à jour par le résultat réel. */
+  lastChip: HTMLElement | null;
 }
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
@@ -138,7 +141,7 @@ function assistantTurn(id: string): Turn {
   const body = el("div", "md is-waiting");
   root.append(meta, body);
   keepBottom(() => chat.append(root));
-  return { id, root, meta, body, raw: "", full: "" };
+  return { id, root, meta, body, raw: "", full: "", lastChip: null };
 }
 
 /** Termine le segment courant (rendu immédiat) et en ouvre un nouveau après un outil. */
@@ -167,7 +170,9 @@ function toolChip(t: Turn, label: string): void {
   keepBottom(() => {
     markToolsDone(t);
     t.body.classList.remove("is-waiting");
-    t.root.append(el("div", "tool-chip", label));
+    const chip = el("div", "tool-chip", label);
+    t.root.append(chip);
+    t.lastChip = chip;
     newSegment(t);
   });
 }
@@ -176,7 +181,7 @@ function approvalCard(t: Turn, ev: ApprovalEvent): void {
   keepBottom(() => {
     const card = el("div", "approval");
     const head = el("div", "approval-head");
-    const title = el("span", "", `Écrire « ${ev.path} »`);
+    const title = el("span", "", `Action sur « ${ev.path} »`);
     const tag = el("span", "tag", ev.is_new ? "nouveau fichier" : "modification");
     head.append(title, tag);
 
@@ -188,7 +193,7 @@ function approvalCard(t: Turn, ev: ApprovalEvent): void {
     }
 
     const actions = el("div", "approval-actions");
-    const refuse = el("button", "btn", "Refuser");
+    const refuse = el("button", "btn", "Annuler");
     const allow = el("button", "btn primary", "Autoriser");
     refuse.type = "button";
     allow.type = "button";
@@ -243,7 +248,7 @@ function finishTurn(): void {
   busy = false;
   sendBtn.disabled = false;
   current = null;
-  mood("happy", 2000);
+  mood("happy", 2500);
 }
 
 // ───────── Événements du moteur ─────────
@@ -264,8 +269,34 @@ function handle(ev: ChatEvent): void {
       break;
     case "tool":
       toolChip(t, ev.label);
-      mood("thinking");
+      mood("speaking");
       break;
+    case "toolresult": {
+      const chip = t.lastChip;
+      if (chip) {
+        chip.textContent = `${ev.ok ? "✓" : "✗"} ${ev.message}`;
+        chip.classList.toggle("is-error", !ev.ok);
+        chip.classList.add("is-done");
+        const undoId = ev.undo_id;
+        if (ev.ok && undoId !== null) {
+          const undo = el("button", "btn small", "Annuler");
+          undo.type = "button";
+          undo.addEventListener("click", async () => {
+            undo.disabled = true;
+            try {
+              chip.textContent = `↶ ${await undoChange(undoId)}`;
+              undo.remove();
+            } catch (e) {
+              undo.disabled = false;
+              notice(String(e));
+            }
+          });
+          chip.append(undo);
+        }
+      }
+      if (ev.ok && (ev.name === "write_file" || ev.name === "edit_file" || ev.name === "delete_file")) mood("happy", 2500);
+      break;
+    }
     case "approval":
       approvalCard(t, ev);
       break;

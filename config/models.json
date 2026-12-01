@@ -1,5 +1,6 @@
 {
   "fast": "qwen2.5:3b",
   "medium": "qwen2.5-coder:7b",
-  "complex": "qwen2.5-coder:14b"
+  "complex": "qwen2.5-coder:14b",
+  "vision": "qwen2.5vl:7b"
 }

@@ -32,6 +32,7 @@ export type ChatEvent =
   | { type: "started"; id: string; tier: Tier; model: string; vision: boolean }
   | { type: "delta"; id: string; text: string }
   | { type: "tool"; id: string; name: string; label: string }
+  | { type: "toolresult"; id: string; name: string; ok: boolean; message: string; undo_id: number | null }
   | { type: "approval"; id: string; approval_id: string; path: string; is_new: boolean; diff: string[] }
   | { type: "done"; id: string }
   | { type: "error"; id: string; message: string };
@@ -90,3 +91,5 @@ export const readAttachment = (path: string): Promise<Attachment> => invoke("rea
 export const hideSpotlight = (): Promise<void> => invoke("hide_spotlight");
 
 export const openInMain = (payload: OpenPayload): Promise<void> => invoke("open_in_main", { payload });
+
+export const undoChange = (id: number): Promise<string> => invoke("undo_change", { id });

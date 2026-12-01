@@ -182,6 +182,7 @@ pub fn run() {
             ollama::chat_send,
             ollama::ollama_status,
             tools::resolve_approval,
+            tools::undo_change,
             attachments::read_attachment,
         ])
         .run(tauri::generate_context!())

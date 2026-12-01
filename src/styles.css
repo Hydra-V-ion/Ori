@@ -11,7 +11,7 @@
   --body-fill: #10B981;
   --t-fast: #10B981;
   --t-medium: #3B82F6;
-  --t-complex: #F59E0B;
+  --t-complex: #EA580C;
   --t-vision: #8B5CF6;
   --err: #EF4444;
   --ok: #10B981;
@@ -171,86 +171,8 @@ select {
 .is-empty .mascot-slot { width: 116px; height: 116px; }
 .mascot-slot-sm { width: 32px; height: 32px; flex: none; }
 
-/* ───────── Mascotte (SVG) ───────── */
-.ori-svg { width: 100%; height: 100%; overflow: visible; }
-.ori-shape {
-  fill: var(--body-fill, #10B981);
-  transition: fill 0.35s var(--ease);
-}
-.ori-body { transform-box: fill-box; transform-origin: 50% 50%; }
-.ori-look {
-  transform: translate(
-    calc(var(--lx, 0px) + var(--sx, 0px)),
-    calc(var(--ly, 0px) + var(--sy, 0px))
-  );
-  transition: transform 0.35s var(--ease);
-}
-.ori-open {
-  fill: var(--eye);
-  transform-box: fill-box;
-  transform-origin: 50% 50%;
-  transition: opacity 0.25s var(--ease), transform 0.12s var(--ease);
-}
-.ori-arc {
-  fill: none;
-  stroke: var(--eye);
-  stroke-width: 3;
-  stroke-linecap: round;
-  opacity: 0;
-  transition: opacity 0.25s var(--ease);
-}
-
-/* Yeux : ouverts par défaut, arcs pour « content » et « triste ». */
-.ori-svg[data-state="happy"] .ori-open,
-.ori-svg[data-state="error"] .ori-open { opacity: 0; }
-.ori-svg[data-state="happy"] .ori-arc-happy,
-.ori-svg[data-state="error"] .ori-arc-sad { opacity: 1; }
-
-/* Regard et posture selon l'état. */
-.ori-svg[data-state="listening"] { --sy: 1.5px; }
-.ori-svg[data-state="listening"] .ori-open { transform: scale(1.08); }
-.ori-svg[data-state="thinking"] { --sx: 2px; --sy: -2px; }
-.ori-svg[data-state="error"] .ori-shape { fill: var(--err); }
-
-/* Animations par état (transitions douces entre elles via les propriétés ci-dessus). */
-.ori-svg[data-state="idle"] .ori-body { animation: ori-breathe 3.2s ease-in-out infinite; }
-.ori-svg[data-state="listening"] .ori-body { animation: ori-pulse 1.4s ease-in-out infinite; }
-.ori-svg[data-state="thinking"] .ori-body { animation: ori-tilt 2.4s ease-in-out infinite; }
-.ori-svg[data-state="speaking"] .ori-body { animation: ori-talk 0.45s ease-in-out infinite; }
-.ori-svg[data-state="happy"] .ori-body { animation: ori-hop 0.9s var(--ease) infinite; }
-.ori-svg[data-state="error"] .ori-body { animation: ori-shake 0.5s linear 2; }
-
-/* Clignement (en dernier : il prime sur l'état listening). */
-.ori-svg[data-blink] .ori-open { transform: scaleY(0.08); }
-
-@keyframes ori-breathe {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-2px) scale(1.015); }
-}
-@keyframes ori-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-}
-@keyframes ori-tilt {
-  0%, 100% { transform: rotate(-4deg); }
-  50% { transform: rotate(4deg); }
-}
-@keyframes ori-talk {
-  0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(1.04) scaleX(0.99); }
-}
-@keyframes ori-hop {
-  0%, 100% { transform: translateY(0); }
-  40% { transform: translateY(-6px); }
-  70% { transform: translateY(0); }
-}
-@keyframes ori-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-3px); }
-  40% { transform: translateX(3px); }
-  60% { transform: translateX(-2px); }
-  80% { transform: translateX(2px); }
-}
+/* ───────── Mascotte : animations gérées par open-bot-avatar ───────── */
+[data-mascot-state] { transition: transform 0.35s var(--ease); }
 
 /* ───────── Contexte capturé ───────── */
 .ctx {
@@ -565,3 +487,10 @@ body.spotlight { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+.tool-chip.is-error { color: var(--err); }
+
+/* Barre supérieure : les contrôles ne rétrécissent jamais, le nom du projet se tronque. */
+.topbar > * { flex-shrink: 0; }
+.topbar .spacer { flex: 1 1 0; min-width: 0; }
+#project { max-width: 140px; min-width: 0; text-overflow: ellipsis; }
