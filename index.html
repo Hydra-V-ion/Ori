@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ori</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="window">
+      <div id="root" class="app is-empty">
+        <header class="topbar" data-tauri-drag-region>
+          <span class="brand" data-tauri-drag-region>Ori</span>
+          <span class="status" title="État d'Ollama">
+            <span id="status" class="dot" data-ok="false"></span>
+            <span id="status-label">Ollama…</span>
+          </span>
+          <span class="spacer" data-tauri-drag-region></span>
+          <select id="project" title="Dossier de travail"></select>
+          <button id="project-remove" class="icon-btn small" title="Retirer ce projet" hidden>×</button>
+          <div id="tiers" class="seg" role="group" aria-label="Niveau de modèle">
+            <button type="button" data-tier="auto" class="is-active">Auto</button>
+            <button type="button" data-tier="fast">Rapide</button>
+            <button type="button" data-tier="medium">Moyen</button>
+            <button type="button" data-tier="complex">Complexe</button>
+          </div>
+          <button id="win-close" class="icon-btn small" title="Masquer (Échap)">×</button>
+        </header>
+
+        <section class="stage">
+          <div class="halo"></div>
+          <div id="mascot" class="mascot-slot"></div>
+        </section>
+
+        <div id="ctx" class="ctx" hidden>
+          <span id="ctx-label"></span>
+          <button id="ctx-clear" type="button" title="Retirer le contexte">×</button>
+        </div>
+
+        <main id="chat" class="chat"></main>
+
+        <footer class="composer">
+          <div id="attachments" class="attachments" hidden></div>
+          <div class="composer-row">
+            <button id="attach" class="icon-btn" type="button" title="Joindre un fichier">📎</button>
+            <textarea id="input" rows="1" placeholder="Écris à Ori… (Entrée pour envoyer, Maj+Entrée pour une ligne)"></textarea>
+            <button id="send" class="send" type="button">Envoyer</button>
+          </div>
+        </footer>
+
+        <div id="drop" class="drop-overlay" hidden>Dépose tes fichiers ici</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

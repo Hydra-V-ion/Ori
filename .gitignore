@@ -1,0 +1,27 @@
+# Dépendances et builds
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Icônes générées (recréées par `npm run icon` à partir de assets/ori.svg)
+src-tauri/icons/
+assets/ori-icon-1024.png
+
+# Secrets et réglages locaux
+.env
+.env.*
+!.env.example
+*.local
+settings.json
+
+# Archives et logs
+*.zip
+*.log
+*.tsbuildinfo
+
+# Éditeurs et système
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

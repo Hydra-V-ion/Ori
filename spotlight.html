@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr" class="spotlight">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ori — Spotlight</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body class="spotlight">
+    <div class="panel">
+      <div class="bar">
+        <div id="mascot" class="mascot-slot-sm"></div>
+        <input id="prompt" type="text" placeholder="Demande quelque chose à Ori…" autocomplete="off" />
+        <span id="badge" class="badge" hidden></span>
+      </div>
+      <div id="answer" class="answer" hidden></div>
+      <div id="actions" class="actions" hidden>
+        <button type="button" id="open">Ouvrir dans l'application complète</button>
+        <button type="button" id="close" class="ghost">Fermer</button>
+      </div>
+    </div>
+    <script type="module" src="/src/spotlight.ts"></script>
+  </body>
+</html>

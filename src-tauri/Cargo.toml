@@ -1,0 +1,36 @@
+[package]
+name = "ori"
+version = "0.2.0"
+description = "Ori — copilote IA local"
+edition = "2021"
+
+[lib]
+name = "ori_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+pdf-extract = "0.7"
+base64 = "0.22"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
+futures-util = "0.3"
+
+# Presse-papiers + simulation clavier
+arboard = { version = "3", features = ["wayland-data-control"] }
+enigo = "0.3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
