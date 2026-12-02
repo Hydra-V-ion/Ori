@@ -1,0 +1,82 @@
+name: Release
+
+# Déclenchée par un tag v* (ex. v0.2.0) ou manuellement depuis l'onglet Actions.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dépendances JS et icônes (icônes générées, non versionnées)
+        run: |
+          npm install
+          npm run icon
+
+      - name: Build et publication (AppImage, deb)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Ori ${{ github.ref_name }}"
+          releaseBody: "Installation : voir le README. Les installeurs ne sont pas signés."
+          releaseDraft: false
+          args: --bundles appimage,deb
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Dépendances JS et icônes (icônes générées, non versionnées)
+        shell: bash
+        run: |
+          npm install
+          npm run icon
+
+      - name: Build et publication (setup.exe, msi)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Ori ${{ github.ref_name }}"
+          releaseBody: "Installation : voir le README. Les installeurs ne sont pas signés."
+          releaseDraft: false
+          args: --bundles nsis,msi

@@ -34,3 +34,6 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+# panic = "abort" est volontairement absent : l'extraction PDF (attachments.rs) repose sur
+# catch_unwind, qui ne fonctionne qu'avec panic = "unwind". Avec "abort", un PDF malformé
+# fermerait Ori entièrement.

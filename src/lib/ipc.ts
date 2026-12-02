@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type Tier = "fast" | "medium" | "complex";
+export type Tier = "fast" | "medium";
 export type Role = "user" | "assistant";
 
 export interface ChatMessage {
@@ -45,7 +45,6 @@ export interface Project {
 export interface Models {
   fast: string;
   medium: string;
-  complex: string;
 }
 
 export interface AppSettings {
@@ -93,3 +92,26 @@ export const hideSpotlight = (): Promise<void> => invoke("hide_spotlight");
 export const openInMain = (payload: OpenPayload): Promise<void> => invoke("open_in_main", { payload });
 
 export const undoChange = (id: number): Promise<string> => invoke("undo_change", { id });
+
+export interface SetupStatus {
+  ollama: boolean;
+  fast_model: string;
+  medium_model: string;
+  fast_ok: boolean;
+  medium_ok: boolean;
+}
+
+export interface PullEvent {
+  model: string;
+  status: string;
+  percent: number | null;
+}
+
+export const setupStatus = (): Promise<SetupStatus> => invoke("setup_status");
+
+export const pullModels = (models: string[]): Promise<void> => invoke("pull_models", { models });
+
+export const openDownloadPage = (): Promise<void> => invoke("open_download_page");
+
+export const onPullEvent = (cb: (ev: PullEvent) => void): Promise<UnlistenFn> =>
+  listen<PullEvent>("ori://pull", (e) => cb(e.payload));

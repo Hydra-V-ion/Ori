@@ -68,7 +68,7 @@ if (-not $ollamaUp) {
   Start-Sleep -Seconds 3
 }
 
-Log "Modèles Ollama (config\models.json : texte par niveau + vision)"
+Log "Modèles Ollama (config\models.json : Rapide et Moyen)"
 $models = (Get-Content "config\models.json" -Raw | ConvertFrom-Json).PSObject.Properties.Value
 $installed = (ollama list) | Select-Object -Skip 1 | ForEach-Object { ($_ -split '\s+')[0] }
 foreach ($m in $models) {

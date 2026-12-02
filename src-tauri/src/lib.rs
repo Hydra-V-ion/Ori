@@ -2,6 +2,7 @@ mod attachments;
 mod clipboard;
 mod ollama;
 mod settings;
+mod setup;
 mod tools;
 mod windows;
 
@@ -184,6 +185,9 @@ pub fn run() {
             tools::resolve_approval,
             tools::undo_change,
             attachments::read_attachment,
+            setup::setup_status,
+            setup::pull_models,
+            setup::open_download_page,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement d'Ori");

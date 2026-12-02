@@ -17,7 +17,11 @@ import {
   addProject,
   getSettings,
   newId,
-  ollamaStatus,
+  setupStatus,
+  openDownloadPage,
+  pullModels,
+  onPullEvent,
+  type SetupStatus,
   onChatEvent,
   readAttachment,
   removeProject,
@@ -34,7 +38,7 @@ import {
 } from "./lib/ipc";
 
 const ADD_PROJECT = "__add__";
-const LEVEL_LABEL: Record<Tier, string> = { fast: "Rapide", medium: "Moyen", complex: "Complexe" };
+const LEVEL_LABEL: Record<Tier, string> = { fast: "Rapide", medium: "Moyen" };
 /** Extensions proposées dans le sélecteur de fichiers (la liste n'est qu'un filtre, pas une limite). */
 const SUPPORTED = [
   "txt", "md", "markdown", "pdf", "png", "jpg", "jpeg", "webp",
@@ -489,10 +493,91 @@ function replayAssistant(text: string): void {
 }
 
 async function refreshStatus(): Promise<void> {
-  const ok = await ollamaStatus().catch(() => false);
+  const s = await setupStatus().catch(() => null);
+  const ok = s?.ollama ?? false;
   statusDot.dataset.ok = String(ok);
   statusLabel.textContent = ok ? "Ollama connecté" : "Ollama hors ligne";
+  renderSetup(s);
 }
+
+// ───────── Assistant de premier lancement ─────────
+
+const setupBox = $<HTMLElement>("#setup");
+const setupTitle = $<HTMLElement>("#setup-title");
+const setupText = $<HTMLElement>("#setup-text");
+const setupAction = $<HTMLButtonElement>("#setup-action");
+const setupRetry = $<HTMLButtonElement>("#setup-retry");
+const setupBar = $<HTMLElement>("#setup-bar");
+const setupFill = $<HTMLElement>("#setup-fill");
+let pulling = false;
+
+function renderSetup(s: SetupStatus | null): void {
+  if (pulling) return;
+  if (!s) {
+    setupBox.hidden = false;
+    setupTitle.textContent = "Ori ne répond pas";
+    setupText.textContent = "Impossible de vérifier l'état d'Ollama.";
+    setupAction.hidden = true;
+    return;
+  }
+  if (!s.ollama) {
+    setupBox.hidden = false;
+    setupTitle.textContent = "Ollama n'est pas détecté";
+    setupText.textContent = "Installe Ollama (il tourne ensuite en arrière-plan), puis clique sur Réessayer.";
+    setupAction.hidden = false;
+    setupAction.textContent = "Télécharger Ollama";
+    setupAction.dataset.action = "download";
+    return;
+  }
+  const missing = [s.fast_ok ? null : s.fast_model, s.medium_ok ? null : s.medium_model].filter(
+    (m): m is string => m !== null,
+  );
+  if (missing.length === 0) {
+    setupBox.hidden = true;
+    return;
+  }
+  setupBox.hidden = false;
+  setupTitle.textContent = "Modèles à télécharger";
+  setupText.textContent = `Il manque : ${missing.join(", ")}. Téléchargement unique.`;
+  setupAction.hidden = false;
+  setupAction.textContent = "Télécharger les modèles (6,7 Go)";
+  setupAction.dataset.action = "pull";
+  setupAction.dataset.models = missing.join(",");
+}
+
+async function pullMissing(models: string[]): Promise<void> {
+  pulling = true;
+  setupAction.disabled = true;
+  setupBar.hidden = false;
+  setupFill.style.width = "0%";
+  const unlisten = await onPullEvent((ev) => {
+    setupText.textContent =
+      ev.percent !== null ? `${ev.model} · ${ev.status} · ${ev.percent} %` : `${ev.model} · ${ev.status}`;
+    if (ev.percent !== null) setupFill.style.width = `${ev.percent}%`;
+  });
+  try {
+    await pullModels(models);
+    setupText.textContent = "Modèles prêts.";
+  } catch (e) {
+    setupText.textContent = `Téléchargement interrompu : ${String(e)}`;
+  } finally {
+    unlisten();
+    pulling = false;
+    setupAction.disabled = false;
+    setupBar.hidden = true;
+    await refreshStatus();
+  }
+}
+
+setupAction.addEventListener("click", () => {
+  if (setupAction.dataset.action === "download") {
+    void openDownloadPage();
+  } else {
+    const models = (setupAction.dataset.models ?? "").split(",").filter(Boolean);
+    void pullMissing(models);
+  }
+});
+setupRetry.addEventListener("click", () => void refreshStatus());
 
 // ───────── Démarrage ─────────
 

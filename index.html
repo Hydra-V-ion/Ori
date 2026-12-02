@@ -22,10 +22,21 @@
             <button type="button" data-tier="auto" class="is-active">Auto</button>
             <button type="button" data-tier="fast">Rapide</button>
             <button type="button" data-tier="medium">Moyen</button>
-            <button type="button" data-tier="complex">Complexe</button>
           </div>
           <button id="win-close" class="icon-btn small" title="Masquer (Échap)">×</button>
         </header>
+
+        <section id="setup" class="setup-card" hidden>
+          <div>
+            <strong id="setup-title"></strong>
+            <span id="setup-text"></span>
+          </div>
+          <div class="setup-actions">
+            <button id="setup-retry" class="btn small" type="button">Réessayer</button>
+            <button id="setup-action" class="btn primary small" type="button"></button>
+          </div>
+          <div id="setup-bar" class="setup-bar" hidden><div id="setup-fill"></div></div>
+        </section>
 
         <section class="stage">
           <div class="halo"></div>

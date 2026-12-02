@@ -69,7 +69,7 @@ if ! curl -fsS http://localhost:11434/api/tags >/dev/null 2>&1; then
   sleep 3
 fi
 
-# ───── Modèles Ollama (config/models.json : texte par niveau + vision) ─────
+# ───── Modèles Ollama (config/models.json : Rapide et Moyen) ─────
 log "Modèles Ollama"
 MODELS=$(node -e 'console.log(Object.values(require("./config/models.json")).join(" "))')
 INSTALLED=$(ollama list | awk 'NR>1 {print $1}')

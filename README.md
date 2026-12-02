@@ -1,110 +1,48 @@
-# Ori — copilote IA local
+# Ori
 
-Application desktop (Tauri v2 + Rust) qui parle à Ollama en local. Elle tourne dans la barre d'état système et répond via un raccourci global (`Ctrl+Alt+Espace`) qui capture le texte sélectionné.
+Ori est un petit assistant qui tourne sur ton ordinateur. Il répond à tes questions, lit ce que tu copies et peut travailler dans un dossier de ton choix. Tout reste en local : rien ne quitte ta machine.
 
-## Installation en une commande
+## Installation en 3 étapes
 
-**Windows 11** (PowerShell, dans le dossier du projet) :
+### 1. Installe Ollama
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-```
+Ollama est le moteur qui fait tourner l'intelligence artificielle sur ton ordinateur. Il se lance ensuite tout seul en arrière-plan.
 
-**Linux** (Arch / EndeavourOS, Debian / Ubuntu / Kali) :
+1. Ouvre [ollama.com/download](https://ollama.com/download).
+2. Télécharge la version pour ton système (Windows ou Linux) et installe-la comme n'importe quel logiciel.
 
-```bash
-bash scripts/install.sh
-```
+### 2. Télécharge Ori
 
-Les scripts installent Rust, Node.js, les dépendances système, Ollama et les modèles de `config/models.json`, puis compilent le binaire release (`ori.exe` ou `ori`). Ils proposent ensuite un lancement au démarrage de la session.
+1. Ouvre la page **Releases** du projet : `https://github.com/Hydra-V-ion/Ori/releases` 
+2. Télécharge le fichier de ton système :
+   - **Windows** : `Ori_x.y.z_x64-setup.exe` (ou le `.msi`).
+   - **Linux** : le fichier `.AppImage` ou `.deb`.
+3. Installe-le ou lance-le. L'installeur fait environ quelques mégaoctets (taille à confirmer à la première version publiée).
 
-## Lancer en développement
+Windows peut afficher un avertissement « Éditeur inconnu » car l'installeur n'est pas signé. Choisis « Informations complémentaires », puis « Exécuter quand même ».
 
-```bash
-npm install
-npm run icon          # génère les icônes à partir de assets/ori.svg (à faire une fois)
-npm run tauri dev
-```
+### 3. Lance Ori et télécharge les modèles
 
-Les modèles doivent être présents :
+1. Ouvre Ori. Au premier lancement, il vérifie qu'Ollama est présent.
+   - Si Ollama manque, un bouton t'envoie vers la page de téléchargement. Clique ensuite sur **Réessayer**.
+   - Si les modèles manquent, clique sur **Télécharger les modèles (6,7 Go)**. Une barre de progression s'affiche. Ce téléchargement n'a lieu qu'une fois.
+2. Quand la barre disparaît, Ori est prêt.
 
-```bash
-ollama pull qwen2.5:3b
-ollama pull qwen2.5-coder:7b
-ollama pull qwen2.5-coder:14b
-ollama pull qwen2.5vl:7b     # modèle vision, pour les images jointes
-```
+## Utiliser Ori
 
-Les modèles texte sont listés dans `config/models.json`. Le modèle vision se règle via `vision_model` dans `settings.json`.
+- **Ctrl + Alt + Espace** : ouvre la fenêtre rapide, où que tu sois. Tape ta question et appuie sur Entrée.
+- **Ton presse-papiers** : copie un texte, puis demande à Ori de l'expliquer ou de le corriger.
+- **Les niveaux** (en haut de la fenêtre) :
+  - *Auto* choisit seul : le modèle rapide pour les questions simples, le modèle plus fort pour le reste.
+  - *Rapide* et *Moyen* te laissent décider.
+- **Un dossier de travail** : choisis un projet dans la liste en haut. Ori peut alors lire, créer et modifier des fichiers de ce dossier uniquement. Les suppressions demandent toujours ta validation, et chaque modification peut être annulée.
+- **Pièces jointes** : le trombone accepte les fichiers texte, les PDF et les images (ces dernières utilisent un modèle de vision, à télécharger seulement si tu en joins une).
 
-## Configuration
+## En cas de problème
 
-- **Modèles par niveau** : `config/models.json` (valeurs par défaut, lues à la compilation).
-- **Réglages utilisateur** : `settings.json` dans le dossier de configuration de l'app
-  - Windows : `%APPDATA%\com.hydrav.ori\settings.json`
-  - Linux : `~/.config/com.hydrav.ori/settings.json`
+- **« Ollama hors ligne »** : vérifie qu'Ollama est installé, puis relance Ori ou clique sur Réessayer.
+- **Réponses lentes** : le modèle se charge à la première question. Les suivantes sont plus rapides.
 
-  Ce fichier prime sur les valeurs par défaut. Pour changer un modèle, édite-le puis redémarre Ori.
+## Pour les développeurs
 
-## Routage des niveaux
-
-| Niveau | Quand (en Auto) | Modèle par défaut |
-|---|---|---|
-| Rapide | requête courte (moins de 15 mots), sans contexte | `qwen2.5:3b` |
-| Moyen | contexte sélectionné, ou requête longue | `qwen2.5-coder:7b` |
-| Complexe | mots-clés de projet (`crée`, `génère`, `projet`, `dossier`, `architecture`, `fichier`) | `qwen2.5-coder:14b` |
-| Vision | au moins une image jointe | `qwen2.5vl:7b` |
-
-- Dans un projet actif, une demande sur des fichiers ou du code (`fichier`, `bug`, `fonction`, un nom de fichier comme `main.py`…) ne descend jamais sous Moyen, en mode Auto.
-- Le niveau Rapide n'a pas accès aux outils fichiers ni à l'arborescence du projet : le petit modèle ne touche jamais aux fichiers.
-- Le sélecteur en haut de la fenêtre principale force un niveau. « Auto » rétablit le routage.
-- Un message avec image part toujours sur le modèle vision, sans outils.
-
-## Mascotte
-
-Ori est rendu en SVG à partir de `src/mascot/ori.json` (format Open Bot Avatar : forme du corps et position des yeux).
-
-- Couleur du corps selon le niveau : Rapide vert, Moyen bleu, Complexe ambre, Vision violet, erreur rouge.
-- États : `idle` (respiration), `listening` (tu écris ou tu joins un fichier, ou une validation est en attente), `thinking` (le modèle réfléchit ou utilise un outil), `speaking` (la réponse s'écrit), `happy` (2 s après une réponse), `error`.
-- Les yeux suivent le curseur et clignent toutes les 2,5 à 5 s.
-
-## Projets et outils fichiers
-
-- Sélecteur de projet dans la barre supérieure : « + Ajouter un dossier… » ouvre la boîte de dialogue native. Le projet actif est mémorisé dans `settings.json`.
-- L'arborescence du projet est fournie au modèle, fichiers cachés inclus (`.gitignore`, `.env.example`…). Sont exclus : `.git`, `node_modules`, `target`, `dist`.
-- Outils exposés au modèle : `list_files`, `read_file`, `search_files` (lecture libre dans le projet) et `write_file`.
-- Chaque écriture affiche un diff compact (lignes ajoutées et supprimées) et attend ton accord : « Autoriser » ou « Refuser ». Sans réponse au bout de 5 min, elle est refusée. Rien n'est créé avant ton accord.
-- Sandbox : chemins absolus, `..` et `.git` refusés ; liens symboliques résolus et vérifiés pour rester dans le projet.
-- Si un modèle écrit l'appel d'outil en texte brut au lieu de l'appeler proprement, Ori le reconnaît, l'exécute, et masque le JSON dans la conversation.
-
-## Pièces jointes
-
-- Bouton 📎 (ou glisser-déposer sur la fenêtre) : les fichiers apparaissent en puces au-dessus de la zone de saisie, avec une croix pour les retirer.
-- Texte et code : le contenu est joint au message (200 Ko maximum).
-- PDF : le texte est extrait et joint (60 000 caractères maximum). Un PDF scanné sans couche de texte est refusé.
-- Images (PNG, JPEG, WebP) : envoyées au modèle vision (8 Mo maximum).
-- Les pièces jointes ne sont envoyées qu'avec le message où elles ont été ajoutées.
-
-## Tester les étapes 2 et 3
-
-1. Ollama est en ligne : la pastille en haut à gauche est verte.
-2. Pose « Qu'est-ce qu'une closure ? » : la réponse est en streaming, avec l'étiquette « Rapide · qwen2.5:3b ».
-3. Sélectionne un bloc de code dans un éditeur, appuie sur `Ctrl+Alt+Espace`, puis écris « explique ce code » : le badge indique le contexte, et la réponse est « Moyen ».
-4. Écris « Crée un projet avec un dossier src et un fichier main.py » : la réponse part en « Complexe ».
-5. Ajoute un projet, puis demande « Liste les fichiers du projet » : une puce d'outil apparaît, et la réponse s'appuie sur la liste réelle.
-6. Demande « Crée un fichier notes.txt avec trois idées » : une carte de validation s'affiche avec le diff. Refuse une fois, accepte une fois.
-7. Joins un PDF, puis pose « résume ce document » : la réponse s'appuie sur le texte extrait.
-8. Joins une capture d'écran (après `ollama pull qwen2.5vl:7b`) et pose « que vois-tu ? ».
-9. Dans la fenêtre rapide, clique sur « Ouvrir dans l'application complète » : la conversation s'ouvre dans la fenêtre principale.
-10. `Échap` masque la fenêtre vers la barre d'état. Un clic gauche sur l'icône la ré-affiche.
-11. Arrête Ollama et envoie un message : la mascotte passe en état d'erreur, avec le message explicatif.
-
-## Limites actuelles
-
-- Pas encore de sauvegarde ni de synchronisation des conversations (étape 4, Firebase).
-- Pas d'annulation de génération en cours.
-- Pas d'écran de réglages : les modèles, le modèle vision et les projets se règlent via `settings.json` ou la barre supérieure.
-- Les petits modèles gèrent mal les outils ; le niveau Rapide n'en a pas, et un modèle Moyen peut encore écrire un appel d'outil de travers.
-- Les tours avec image n'ont pas d'outils fichiers.
-- L'extraction PDF couvre le texte simple ; les mises en page complexes, tableaux et scans sont imparfaits.
-- Code non compilé dans l'environnement de génération : première compilation à valider (`npm run tauri dev`).
+Le code source, les scripts d'installation (`scripts/install.ps1`, `scripts/install.sh`) et la configuration des modèles (`config/models.json`) sont dans le dépôt. Le build de release est lancé par `.github/workflows/release.yml` à chaque tag `v*`.

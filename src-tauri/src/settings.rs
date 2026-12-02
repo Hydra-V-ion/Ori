@@ -15,7 +15,6 @@ const DEFAULT_MODELS: &str = include_str!("../../config/models.json");
 pub struct Models {
     pub fast: String,
     pub medium: String,
-    pub complex: String,
 }
 
 /// Forme brute de config/models.json, sans #[serde(default)] (évite la récursion).
@@ -23,14 +22,13 @@ pub struct Models {
 struct ModelsFile {
     fast: String,
     medium: String,
-    complex: String,
 }
 
 impl Default for Models {
     fn default() -> Self {
         let f: ModelsFile =
             serde_json::from_str(DEFAULT_MODELS).expect("config/models.json invalide");
-        Self { fast: f.fast, medium: f.medium, complex: f.complex }
+        Self { fast: f.fast, medium: f.medium }
     }
 }
 
@@ -39,7 +37,6 @@ impl Models {
         match tier {
             ModelTier::Fast => &self.fast,
             ModelTier::Medium => &self.medium,
-            ModelTier::Complex => &self.complex,
         }
     }
 }

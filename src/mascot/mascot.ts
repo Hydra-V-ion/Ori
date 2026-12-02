@@ -20,7 +20,7 @@ const LIBRARY_STATE: Record<MascotState, LibraryState> = {
 };
 
 /** Couleur du corps par niveau de routage, couleur du modèle vision, couleur par défaut et d'erreur. */
-export const TIER_COLORS = { fast: "#10B981", medium: "#3B82F6", complex: "#EA580C" } as const;
+export const TIER_COLORS = { fast: "#10B981", medium: "#3B82F6" } as const;
 export const VISION_COLOR = "#8B5CF6";
 export const DEFAULT_COLOR = "#10B981";
 export const ERROR_COLOR = "#EF4444";

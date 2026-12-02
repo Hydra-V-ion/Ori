@@ -17,7 +17,7 @@ Sur une question simple, réponds court. Sur un sujet technique, structure propr
 question précise plutôt que de deviner. Si tu ne sais pas, dis-le. \
 Réponds en français sauf si l'utilisateur écrit dans une autre langue.";
 
-/// Mots qui signalent une création ou modification de projet → niveau Complexe.
+/// Mots qui signalent une création, un projet ou du code → niveau Moyen.
 const PROJECT_WORDS: [&str; 9] = [
     "crée", "créer", "cree", "génère", "genere", "projet", "dossier", "architecture", "fichier",
 ];
@@ -40,7 +40,6 @@ const MAX_STEPS: usize = 6;
 pub enum ModelTier {
     Fast,
     Medium,
-    Complex,
 }
 
 #[derive(Deserialize, Debug)]
@@ -78,24 +77,21 @@ pub enum ChatEvent {
     Error { id: String, message: String },
 }
 
-/// Routage : projet > contexte ou prompt long > requête courte.
-/// En projet, une demande sur des fichiers ou du code ne descend jamais sous Moyen.
+/// Routage à deux niveaux. En projet : toujours Moyen. Hors projet : Moyen pour un message long,
+/// un contexte capturé, une demande de code ou de projet ; Rapide pour le reste.
 pub fn route(prompt: &str, has_context: bool, project_active: bool) -> ModelTier {
-    if project_active && wants_write(prompt) {
-        return ModelTier::Complex;
+    if project_active {
+        return ModelTier::Medium;
     }
     let lower = prompt.to_lowercase();
-    let base = if PROJECT_WORDS.iter().any(|w| lower.contains(w)) {
-        ModelTier::Complex
-    } else if has_context || lower.split_whitespace().count() >= 15 {
+    let needs_medium = has_context
+        || lower.split_whitespace().count() >= 15
+        || PROJECT_WORDS.iter().any(|w| lower.contains(w))
+        || is_file_request(&lower, false);
+    if needs_medium {
         ModelTier::Medium
     } else {
         ModelTier::Fast
-    };
-    if base == ModelTier::Fast && project_active && is_file_request(&lower, has_context) {
-        ModelTier::Medium
-    } else {
-        base
     }
 }
 
@@ -123,7 +119,7 @@ fn looks_like_filename(w: &str) -> bool {
     }
 }
 
-/// Demande d'écriture de fichier (en projet, route en Complexe et déclenche la relance d'outil).
+/// Demande d'écriture ou de suppression : déclenche la relance d'outil si le modèle ne répond pas par un appel.
 const WRITE_WORDS: [&str; 12] = [
     "écris", "ecris", "écrire", "crée", "créer", "sauvegarde", "enregistre",
     "supprime", "supprimer", "modifie", "modifier", "remplace",
