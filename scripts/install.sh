@@ -9,6 +9,8 @@ log()  { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m%s\033[0m\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+warn "Espace requis : environ 30 Go (modèles Ollama, compilation Rust)."
+
 # ───── Distribution ─────
 . /etc/os-release
 DISTRO_IDS="${ID:-} ${ID_LIKE:-}"
@@ -39,9 +41,11 @@ fi
 # shellcheck disable=SC1091
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
-# ───── Node.js (>= 20) ─────
-node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-if ! have node || [ "$(node_major)" -lt 20 ]; then
+# ───── Node.js (>= 22.18 requis par open-bot-avatar) ─────
+node_ok() {
+  node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' 2>/dev/null
+}
+if ! have node || ! node_ok; then
   log "Installation de Node.js 22"
   if [ "$PM" = pacman ]; then
     sudo pacman -S --needed --noconfirm nodejs npm
@@ -80,6 +84,9 @@ done
 # ───── Projet : npm, icônes, build release ─────
 log "Dépendances npm"
 npm install
+
+log "Vérification TypeScript"
+npm run build
 
 log "Génération des icônes"
 npm run icon
