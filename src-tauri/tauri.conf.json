@@ -39,6 +39,22 @@
         "shadow": false,
         "visible": false,
         "focus": true
+      },
+      {
+        "label": "companion",
+        "title": "Ori",
+        "url": "companion.html",
+        "width": 140,
+        "height": 140,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "focus": false,
+        "acceptFirstMouse": true
       }
     ],
     "security": {

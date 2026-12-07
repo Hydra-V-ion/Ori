@@ -1,3 +1,6 @@
+/* Un élément masqué reste masqué, même si une règle lui donne un display. */
+[hidden] { display: none !important; }
+
 /* ───────── Couleurs (tokens) ───────── */
 :root {
   --bg: #eef0f4;
@@ -510,3 +513,125 @@ body.spotlight { overflow: hidden; }
 .setup-actions { display: flex; gap: 6px; }
 .setup-bar { flex-basis: 100%; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 #setup-fill { height: 100%; width: 0; background: var(--tier); transition: width 0.3s var(--ease); }
+
+/* Actions rapides */
+.quick {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 12px 6px;
+  scrollbar-width: none;
+}
+.quick-btn {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+.quick-btn:hover { color: var(--text); border-color: var(--tier); }
+
+/* Bloc terminal */
+.terminal {
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #0b0d10;
+  color: #d1d5db;
+  overflow: hidden;
+  font-family: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+}
+.term-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #14171c;
+}
+.term-cmd { color: #e5e7eb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-code { flex-shrink: 0; }
+.term-code.ok { color: #6ee7b7; }
+.term-code.err { color: #fca5a5; }
+.term-out {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: inherit;
+  background: transparent;
+}
+
+/* Indicateur cloud */
+.badge-cloud {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+/* Paramètres */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.modal-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: 92vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.modal-head { display: flex; justify-content: space-between; align-items: center; }
+.modal-card h3 {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.group {
+  margin: 0;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.group legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
+.field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.field input,
+.field select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.hint { margin: 0; font-size: 12px; color: var(--muted); }
+.test-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }

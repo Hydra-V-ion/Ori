@@ -23,6 +23,7 @@
             <button type="button" data-tier="fast">Rapide</button>
             <button type="button" data-tier="medium">Moyen</button>
           </div>
+          <button id="open-settings" class="icon-btn small" title="Paramètres">⚙</button>
           <button id="win-close" class="icon-btn small" title="Masquer (Échap)">×</button>
         </header>
 
@@ -51,6 +52,13 @@
         <main id="chat" class="chat"></main>
 
         <footer class="composer">
+          <div id="quick" class="quick" role="toolbar" aria-label="Actions rapides">
+            <button type="button" class="quick-btn" data-action="explain">Expliquer</button>
+            <button type="button" class="quick-btn" data-action="debug">Debug</button>
+            <button type="button" class="quick-btn" data-action="refactor">Refactorer</button>
+            <button type="button" class="quick-btn" data-action="document">Documenter</button>
+            <button type="button" class="quick-btn" data-action="summary">Résumer</button>
+          </div>
           <div id="attachments" class="attachments" hidden></div>
           <div class="composer-row">
             <button id="attach" class="icon-btn" type="button" title="Joindre un fichier">📎</button>
@@ -60,6 +68,61 @@
         </footer>
 
         <div id="drop" class="drop-overlay" hidden>Dépose tes fichiers ici</div>
+
+        <div id="settings" class="modal" hidden>
+          <form id="settings-form" class="modal-card" autocomplete="off">
+            <header class="modal-head">
+              <strong>Paramètres</strong>
+              <button type="button" id="settings-close" class="icon-btn small" title="Fermer">×</button>
+            </header>
+
+            <h3>IA et modèles</h3>
+            <label class="field">
+              <span>Fournisseur</span>
+              <select id="s-provider">
+                <option value="ollama">Ollama (local, gratuit)</option>
+                <option value="gemini">Gemini (Google, cloud)</option>
+                <option value="claude">Claude (Anthropic, cloud)</option>
+              </select>
+            </label>
+            <p class="hint">Avec un fournisseur cloud, les messages, le texte sélectionné et les fichiers lus dans le projet sont envoyés à ce fournisseur. Les images restent toujours sur ta machine.</p>
+
+            <fieldset class="group" data-for="ollama">
+              <legend>Ollama</legend>
+              <label class="field"><span>Adresse</span><input id="s-ollama-url" type="text" /></label>
+              <label class="field"><span>Modèle rapide</span><input id="s-ollama-fast" type="text" /></label>
+              <label class="field"><span>Modèle moyen</span><input id="s-ollama-medium" type="text" /></label>
+            </fieldset>
+
+            <fieldset class="group" data-for="gemini">
+              <legend>Gemini</legend>
+              <label class="field"><span>Clé API</span><input id="s-gemini-key" type="password" /></label>
+              <label class="field"><span>Modèle rapide</span><input id="s-gemini-fast" type="text" /></label>
+              <label class="field"><span>Modèle moyen</span><input id="s-gemini-medium" type="text" /></label>
+            </fieldset>
+
+            <fieldset class="group" data-for="claude">
+              <legend>Claude</legend>
+              <label class="field"><span>Clé API</span><input id="s-claude-key" type="password" /></label>
+              <label class="field"><span>Modèle rapide</span><input id="s-claude-fast" type="text" /></label>
+              <label class="field"><span>Modèle moyen</span><input id="s-claude-medium" type="text" /></label>
+            </fieldset>
+
+            <div class="test-row">
+              <button type="button" id="s-test" class="btn small">Tester la connexion</button>
+              <span id="s-test-result" class="hint"></span>
+            </div>
+
+            <h3>Interface et comportement</h3>
+            <label class="check"><input id="s-companion" type="checkbox" /> Mascotte flottante permanente</label>
+            <label class="check"><input id="s-confirm" type="checkbox" /> Demander confirmation pour les commandes sensibles</label>
+
+            <footer class="modal-foot">
+              <button type="button" id="s-cancel" class="btn small">Annuler</button>
+              <button type="submit" class="btn primary small">Enregistrer</button>
+            </footer>
+          </form>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

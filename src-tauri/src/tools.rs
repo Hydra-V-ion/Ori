@@ -1,6 +1,7 @@
 //! Outils fichiers du projet actif, sandboxés. Les écritures passent par une validation utilisateur.
 
 use crate::ollama::{emit, ChatEvent};
+use crate::settings::SettingsState;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -8,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
 const IGNORED: [&str; 4] = [".git", "node_modules", "target", "dist"];
@@ -18,6 +19,17 @@ const MAX_LIST: usize = 400;
 const MAX_HITS: usize = 100;
 const MAX_DIFF_LINES: usize = 150;
 const APPROVAL_TIMEOUT_SECS: u64 = 300;
+const COMMAND_TIMEOUT_SECS: u64 = 60;
+const MAX_OUTPUT: usize = 6000;
+
+/// Commandes lancées sans validation (en plus de `git status|diff|log|show`).
+const DIRECT_COMMANDS: [&str; 17] = [
+    "cargo", "npm", "npx", "node", "java", "javac", "python", "python3", "py", "tsc", "rustc",
+    "ls", "dir", "pwd", "echo", "cat", "type",
+];
+const GIT_READ: [&str; 4] = ["status", "diff", "log", "show"];
+/// Commandes qui suppriment ou détruisent : toujours validées.
+const DESTRUCTIVE: [&str; 10] = ["rm", "del", "erase", "rmdir", "rd", "remove-item", "format", "mkfs", "dd", "shred"];
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -99,6 +111,18 @@ pub fn definitions() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "run_command",
+                "description": "Lance une commande dans le dossier du projet actif (ex. cargo build, npm test, git status) et renvoie sa sortie. Les commandes sensibles demandent la validation de l'utilisateur.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "command": { "type": "string", "description": "Commande complète, sans cd" } },
+                    "required": ["command"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "delete_file",
                 "description": "Supprime un fichier du projet. L'utilisateur valide la suppression.",
                 "parameters": {
@@ -144,6 +168,7 @@ async fn run(
         "write_file" => write_file_tool(&sb, arg(args, "path")?, arg(args, "content")?),
         "edit_file" => edit_file_tool(&sb, arg(args, "path")?, arg(args, "old_text")?, arg(args, "new_text")?),
         "delete_file" => delete_file_tool(app, approvals, chat_id, &sb, arg(args, "path")?).await,
+        "run_command" => run_command_tool(app, approvals, chat_id, &sb, arg(args, "command")?).await,
         other => Err(format!("outil inconnu : {other}")),
     }
 }
@@ -446,7 +471,7 @@ async fn delete_file_tool(
     }
     let text = fs::read_to_string(&target).map_err(|_| "fichier non texte : suppression refusée".to_string())?;
     let diff: Vec<String> = text.lines().take(MAX_DIFF_LINES).map(|l| format!("- {l}")).collect();
-    if !request_approval(app, approvals, chat_id, &sb.rel(&target), false, diff).await {
+    if !request_approval(app, approvals, chat_id, &sb.rel(&target), "suppression", diff).await {
         return Ok(("Suppression refusée par l'utilisateur.".into(), None));
     }
     fs::remove_file(&target).map_err(|e| e.to_string())?;
@@ -454,12 +479,132 @@ async fn delete_file_tool(
     Ok((format!("Fichier supprimé : {}", display_path(&target)), Some(id)))
 }
 
+/// Lance une commande dans le projet. Exécution directe pour la liste blanche ; validation sinon,
+/// sauf si l'utilisateur a désactivé la confirmation dans les Paramètres.
+async fn run_command_tool(
+    app: &AppHandle,
+    approvals: &Approvals,
+    chat_id: &str,
+    sb: &Sandbox,
+    command: &str,
+) -> Result<(String, Option<u64>), String> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Err("commande vide".into());
+    }
+    let confirm = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .map(|s| s.confirm_commands)
+        .unwrap_or(true);
+    let risks = command_risks(command);
+    if confirm && !risks.is_empty() {
+        let diff: Vec<String> = risks.iter().map(|r| format!("! {r}")).collect();
+        if !request_approval(app, approvals, chat_id, command, "commande", diff).await {
+            return Ok(("Commande refusée par l'utilisateur.".into(), None));
+        }
+    }
+
+    let (code, output) = exec_command(command, &sb.root).await?;
+    emit(
+        app,
+        ChatEvent::Terminal {
+            id: chat_id.to_string(),
+            command: command.to_string(),
+            code,
+            output: output.clone(),
+        },
+    );
+    let head = match code {
+        Some(0) => format!("Commande : {command} (code 0)"),
+        Some(c) => format!("Erreur : la commande a échoué (code {c})"),
+        None => "Erreur : la commande a été interrompue".to_string(),
+    };
+    let code_text = code.map_or("inconnu".to_string(), |c| c.to_string());
+    Ok((format!("{head}\ncode de sortie : {code_text}\n{output}"), None))
+}
+
+/// Raisons qui imposent une validation. Liste vide = exécution directe.
+fn command_risks(command: &str) -> Vec<&'static str> {
+    let mut risks: Vec<&'static str> = Vec::new();
+    let lower = command.to_lowercase();
+    for segment in lower.split(['&', '|', ';', '\n']) {
+        let words: Vec<&str> = segment.split_whitespace().collect();
+        let Some(first) = words.first().map(|w| w.trim_matches(|c: char| c == '(' || c == '"')) else {
+            continue;
+        };
+        if DESTRUCTIVE.contains(&first) {
+            push_risk(&mut risks, "commande destructrice");
+        } else if first == "git" {
+            let sub = words.get(1).copied().unwrap_or("");
+            if sub == "clean" || (sub == "reset" && words.contains(&"--hard")) {
+                push_risk(&mut risks, "git reset --hard ou clean : perte de modifications possible");
+            } else if !GIT_READ.contains(&sub) {
+                push_risk(&mut risks, "git modifie le dépôt");
+            }
+        } else if !DIRECT_COMMANDS.contains(&first) {
+            push_risk(&mut risks, "commande hors de la liste autorisée");
+        }
+    }
+    let reaches_out = command.split_whitespace().any(|w| {
+        w.contains("..") || w.starts_with('/') || w.starts_with('~') || w.contains(":\\") || w.contains(":/")
+    });
+    if reaches_out {
+        push_risk(&mut risks, "accès possible en dehors du projet");
+    }
+    risks
+}
+
+fn push_risk(risks: &mut Vec<&'static str>, reason: &'static str) {
+    if !risks.contains(&reason) {
+        risks.push(reason);
+    }
+}
+
+/// Exécute la commande avec le projet comme dossier courant. Retourne le code et la sortie tronquée.
+async fn exec_command(command: &str, root: &Path) -> Result<(Option<i32>, String), String> {
+    let mut cmd = if cfg!(windows) {
+        let mut c = tokio::process::Command::new("cmd");
+        c.arg("/C").arg(command);
+        c
+    } else {
+        let mut c = tokio::process::Command::new("sh");
+        c.arg("-c").arg(command);
+        c
+    };
+    // Le chemin canonique Windows (préfixe \\?\) n'est pas accepté par cmd.exe.
+    cmd.current_dir(PathBuf::from(display_path(root))).kill_on_drop(true);
+
+    let out = tokio::time::timeout(Duration::from_secs(COMMAND_TIMEOUT_SECS), cmd.output())
+        .await
+        .map_err(|_| format!("commande interrompue après {COMMAND_TIMEOUT_SECS} s"))?
+        .map_err(|e| format!("lancement impossible : {e}"))?;
+
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !err.trim().is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str("--- stderr ---\n");
+        text.push_str(&err);
+    }
+    let text = if text.chars().count() > MAX_OUTPUT {
+        let head: String = text.chars().take(MAX_OUTPUT).collect();
+        format!("{head}\n… (sortie tronquée)")
+    } else {
+        text
+    };
+    Ok((out.status.code(), text))
+}
+
 async fn request_approval(
     app: &AppHandle,
     approvals: &Approvals,
     chat_id: &str,
     path: &str,
-    is_new: bool,
+    label: &str,
     diff: Vec<String>,
 ) -> bool {
     let approval_id = format!("ap-{}", SEQ.fetch_add(1, Ordering::Relaxed));
@@ -472,7 +617,7 @@ async fn request_approval(
             id: chat_id.to_string(),
             approval_id: approval_id.clone(),
             path: path.to_string(),
-            is_new,
+            label: label.to_string(),
             diff,
         },
     );
@@ -507,6 +652,7 @@ pub fn label(name: &str, args: &Value) -> String {
         "write_file" => format!("Écriture de {}…", s("path")),
         "edit_file" => format!("Modification de {}…", s("path")),
         "delete_file" => format!("Suppression de {}…", s("path")),
+        "run_command" => format!("Commande : {}…", s("command")),
         "search_files" => format!("Recherche de « {} »…", s("query")),
         other => other.to_string(),
     }

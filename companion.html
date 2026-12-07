@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ori</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      /* La mascotte reste ancrée en bas à droite : le menu ouvre la fenêtre vers le haut et la gauche. */
+      #avatar {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 140px;
+        height: 140px;
+        cursor: pointer;
+      }
+      #menu {
+        position: absolute;
+        right: 6px;
+        bottom: 148px;
+        width: 224px;
+        padding: 6px;
+        border-radius: 12px;
+        background: #171a20;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      #menu[hidden] { display: none; }
+      #menu button {
+        all: unset;
+        box-sizing: border-box;
+        padding: 7px 10px;
+        border-radius: 8px;
+        color: #e8eaef;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      #menu button:hover { background: rgba(255, 255, 255, 0.08); }
+      #menu button.danger { color: #fca5a5; }
+    </style>
+  </head>
+  <body>
+    <div id="avatar" title="Clic : ouvrir Ori · Clic droit : menu · Glisser : déplacer"></div>
+    <nav id="menu" hidden>
+      <button type="button" data-cmd="show">Ouvrir la conversation</button>
+      <button type="button" data-cmd="projects">Changer de projet</button>
+      <button type="button" data-cmd="spotlight">Fenêtre rapide</button>
+      <button type="button" data-cmd="settings">Paramètres</button>
+      <button type="button" data-cmd="hide">Masquer la mascotte</button>
+      <button type="button" class="danger" data-cmd="quit">Quitter Ori</button>
+    </nav>
+    <script type="module" src="/src/companion.ts"></script>
+  </body>
+</html>

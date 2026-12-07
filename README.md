@@ -13,7 +13,7 @@ Ollama est le moteur qui fait tourner l'intelligence artificielle sur ton ordina
 
 ### 2. Télécharge Ori
 
-1. Ouvre la page **Releases** du projet : `https://github.com/Hydra-V-ion/Ori/releases` 
+1. Ouvre la page **Releases** du projet : `https://github.com/VOTRE-COMPTE/ori/releases` (remplace par l'adresse réelle du dépôt).
 2. Télécharge le fichier de ton système :
    - **Windows** : `Ori_x.y.z_x64-setup.exe` (ou le `.msi`).
    - **Linux** : le fichier `.AppImage` ou `.deb`.
@@ -37,6 +37,15 @@ Windows peut afficher un avertissement « Éditeur inconnu » car l'installeur n
   - *Rapide* et *Moyen* te laissent décider.
 - **Un dossier de travail** : choisis un projet dans la liste en haut. Ori peut alors lire, créer et modifier des fichiers de ce dossier uniquement. Les suppressions demandent toujours ta validation, et chaque modification peut être annulée.
 - **Pièces jointes** : le trombone accepte les fichiers texte, les PDF et les images (ces dernières utilisent un modèle de vision, à télécharger seulement si tu en joins une).
+
+## Autres fonctions
+
+- **Mascotte flottante** : Ori reste visible en bas à droite de l'écran. Clic : ouvre la conversation. Clic droit : menu rapide. Glisser : déplace-la. Elle se désactive dans Paramètres.
+- **Actions rapides** : Expliquer, Debug, Refactorer, Documenter, Résumer, au-dessus de la zone de saisie. Elles utilisent le texte copié, les fichiers joints ou le projet actif.
+- **Commandes dans un projet** : Ori peut lancer `cargo`, `npm`, `git status` et autres commandes dans le dossier du projet. Les commandes sensibles (suppressions, `git reset --hard`, commandes hors liste) demandent ta validation. Tu peux désactiver cette confirmation dans Paramètres.
+- **Fournisseurs cloud (optionnel)** : Paramètres → Fournisseur, puis Gemini ou Claude avec ta clé API. Ollama reste le choix par défaut, gratuit et local.
+
+> **Attention** : avec Gemini ou Claude, ce que tu envoies (messages, texte copié, fichiers lus dans le projet) quitte ta machine et est traité par le fournisseur choisi. Les images restent toujours en local. Ta clé est enregistrée dans le fichier de réglages de ton compte Ori, en clair.
 
 ## En cas de problème
 

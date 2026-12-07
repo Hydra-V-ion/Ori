@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import { resolve } from "node:path";
 
-// Deux pages HTML = deux fenêtres Tauri (main + spotlight).
+// Trois pages HTML = trois fenêtres Tauri (main, spotlight, companion).
 export default defineConfig({
   clearScreen: false,
   server: {
@@ -16,6 +16,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         spotlight: resolve(__dirname, "spotlight.html"),
+        companion: resolve(__dirname, "companion.html"),
       },
     },
   },

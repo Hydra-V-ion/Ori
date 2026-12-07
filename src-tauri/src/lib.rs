@@ -1,5 +1,6 @@
 mod attachments;
 mod clipboard;
+mod cloud;
 mod ollama;
 mod settings;
 mod setup;
@@ -76,6 +77,45 @@ fn hide_spotlight(app: AppHandle) {
     windows::hide_spotlight(&app);
 }
 
+#[tauri::command]
+fn toggle_spotlight(app: AppHandle) {
+    windows::toggle_spotlight(&app);
+}
+
+/// Clic sur la mascotte : ouvre la conversation et place le curseur dans la zone de saisie.
+#[tauri::command]
+fn show_main_focus(app: AppHandle) {
+    windows::show_main(&app);
+    let _ = app.emit_to("main", "ori://focus-input", ());
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    windows::show_main(&app);
+    let _ = app.emit_to("main", "ori://open-settings", ());
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// Affiche ou masque la mascotte flottante, et retient le choix.
+#[tauri::command]
+fn set_companion(app: AppHandle, state: State<SettingsState>, visible: bool) -> Result<(), String> {
+    {
+        let mut s = state.0.lock().map_err(|e| e.to_string())?;
+        s.companion = visible;
+        settings::persist(&app, &s)?;
+    }
+    if visible {
+        windows::show_companion(&app);
+    } else {
+        windows::hide_companion(&app);
+    }
+    Ok(())
+}
+
 /// « Ouvrir dans l'application complète » : transfère la conversation vers `main`.
 #[tauri::command]
 fn open_in_main(app: AppHandle, payload: serde_json::Value) {
@@ -140,6 +180,7 @@ pub fn run() {
 
             let settings: AppSettings = settings::load(&handle);
             let accelerator = settings.shortcut.clone();
+            let companion_on = settings.companion;
             app.manage(SettingsState(Mutex::new(settings)));
             app.manage(tools::Approvals::default());
 
@@ -148,6 +189,12 @@ pub fn run() {
             }
 
             build_tray(&handle)?;
+
+            // Mascotte flottante : affichée selon le réglage, suivi du curseur en continu.
+            if companion_on {
+                windows::show_companion(&handle);
+            }
+            windows::start_pointer_tracking(handle.clone());
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {
@@ -179,6 +226,12 @@ pub fn run() {
             settings::set_active_project,
             set_global_shortcut,
             hide_spotlight,
+            toggle_spotlight,
+            show_main_focus,
+            open_settings,
+            quit_app,
+            set_companion,
+            cloud::test_provider,
             open_in_main,
             ollama::chat_send,
             ollama::ollama_status,

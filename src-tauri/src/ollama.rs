@@ -2,7 +2,8 @@
 //! pour les appels d'outils écrits en texte brut par le modèle.
 
 use crate::attachments::Attachment;
-use crate::settings::{AppSettings, SettingsState};
+use crate::cloud;
+use crate::settings::{AppSettings, Provider, SettingsState};
 use crate::tools::{self, Approvals};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,9 @@ const FILE_HINTS: [&str; 22] = [
 ];
 
 /// Noms d'outils acceptés par le filet de sécurité (JSON écrit dans le texte).
-const TOOL_NAMES: [&str; 6] = ["list_files", "read_file", "write_file", "edit_file", "delete_file", "search_files"];
+const TOOL_NAMES: [&str; 7] = [
+    "list_files", "read_file", "write_file", "edit_file", "delete_file", "search_files", "run_command",
+];
 
 /// Nombre maximal d'allers-retours outils par message.
 const MAX_STEPS: usize = 6;
@@ -68,11 +71,12 @@ pub struct ChatRequest {
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ChatEvent {
-    Started { id: String, tier: ModelTier, model: String, vision: bool },
+    Started { id: String, tier: ModelTier, model: String, vision: bool, cloud: bool },
     Delta { id: String, text: String },
     Tool { id: String, name: String, label: String },
     ToolResult { id: String, name: String, ok: bool, message: String, undo_id: Option<u64> },
-    Approval { id: String, approval_id: String, path: String, is_new: bool, diff: Vec<String> },
+    Approval { id: String, approval_id: String, path: String, label: String, diff: Vec<String> },
+    Terminal { id: String, command: String, code: Option<i32>, output: String },
     Done { id: String },
     Error { id: String, message: String },
 }
@@ -191,6 +195,15 @@ async fn stream_chat(
     let client = reqwest::Client::new();
     let base = settings.ollama_url.trim_end_matches('/').to_string();
 
+    // Les images passent toujours par le modèle vision local ; le reste suit le fournisseur choisi.
+    let provider = if has_images { Provider::Ollama } else { settings.provider };
+    if provider != Provider::Ollama && settings.cloud.key(provider).trim().is_empty() {
+        return Err(format!(
+            "Clé API {} manquante : ajoute-la dans les Paramètres, ou repasse sur Ollama.",
+            cloud::provider_name(provider)
+        ));
+    }
+
     // Image(s) : modèle vision dédié, sans outils.
     let (model, vision, tools_def) = if has_images {
         let m = settings.vision_model.clone();
@@ -202,7 +215,7 @@ async fn stream_chat(
         (m, true, None)
     } else {
         (
-            settings.models.for_tier(tier).to_string(),
+            settings.model_for(tier),
             false,
             project.as_ref().map(|_| tools::definitions()),
         )
@@ -210,36 +223,54 @@ async fn stream_chat(
 
     emit(
         app,
-        ChatEvent::Started { id: request.id.clone(), tier, model: model.clone(), vision },
+        ChatEvent::Started {
+            id: request.id.clone(),
+            tier,
+            model: model.clone(),
+            vision,
+            cloud: provider != Provider::Ollama,
+        },
     );
 
     let tree = project.as_deref().and_then(|p| tools::tree(p).ok());
     let mut messages = build_messages(&request, project_label.as_deref(), tree.as_deref());
-    let fallback = tools_def.is_some();
+    let fallback = tools_def.is_some() && provider == Provider::Ollama;
     let url = format!("{base}/api/chat");
 
     let write_intent = project.is_some() && wants_write(prompt);
     let mut wrote = false;
     let mut nudged = false;
     for _ in 0..MAX_STEPS {
-        let mut body = json!({ "model": model, "stream": true, "messages": &messages });
-        if let Some(defs) = &tools_def {
-            body["tools"] = defs.clone();
-        }
+        let (visible, calls) = if provider == Provider::Ollama {
+            let mut body = json!({ "model": model, "stream": true, "messages": &messages });
+            if let Some(defs) = &tools_def {
+                body["tools"] = defs.clone();
+            }
 
-        let resp = client
-            .post(&url)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("Ollama est injoignable ({e}). Vérifie qu'il est lancé."))?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            return Err(format!("Ollama a répondu {status} : {text}"));
-        }
-
-        let (visible, calls) = read_round(app, &request.id, resp, fallback).await?;
+            let resp = client
+                .post(&url)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Ollama est injoignable ({e}). Vérifie qu'il est lancé."))?;
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                return Err(format!("Ollama a répondu {status} : {text}"));
+            }
+            read_round(app, &request.id, resp, fallback).await?
+        } else {
+            cloud::round(
+                app,
+                &request.id,
+                provider,
+                &settings.cloud,
+                &model,
+                &messages,
+                tools_def.as_ref(),
+            )
+            .await?
+        };
 
         let Some(root) = project.as_deref() else { break };
         if calls.is_empty() {
@@ -254,6 +285,7 @@ async fn stream_chat(
         messages.push(json!({ "role": "assistant", "content": visible, "tool_calls": calls.clone() }));
         for call in &calls {
             let name = call["function"]["name"].as_str().unwrap_or_default().to_string();
+            let call_id = call["id"].as_str().unwrap_or_default().to_string();
             let args = normalize_args(&call["function"]["arguments"]);
             emit(
                 app,
@@ -278,7 +310,12 @@ async fn stream_chat(
                     undo_id,
                 },
             );
-            messages.push(json!({ "role": "tool", "content": result }));
+            // Identifiants : requis par Claude (tool_use_id) ; Gemini et Ollama s'appuient sur le nom.
+            let mut tool_msg = json!({ "role": "tool", "name": name, "content": result });
+            if !call_id.is_empty() {
+                tool_msg["tool_call_id"] = json!(call_id);
+            }
+            messages.push(tool_msg);
         }
     }
 
@@ -554,6 +591,7 @@ fn build_messages(request: &ChatRequest, project: Option<&str>, tree: Option<&st
 Autorisation : tu peux créer, modifier et supprimer des fichiers du projet actif sans demander confirmation. \
 Utilise edit_file pour une modification ciblée et write_file pour un fichier complet, et appelle-les dès le premier tour. \
 Pour une suppression, appelle delete_file : l'utilisateur la valide via la carte prévue. \
+Pour compiler, tester ou consulter git, appelle run_command dans le projet ; les commandes sensibles demandent une validation. \
 N'affiche jamais le JSON d'un appel dans ta réponse. Une fois l'opération faite, confirme en une phrase. \
 N'invente jamais le contenu d'un fichier que tu n'as pas lu."
         ));

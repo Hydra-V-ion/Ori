@@ -62,6 +62,51 @@ impl Default for Mascot {
     }
 }
 
+/// Fournisseur de modèle actif. Les images passent toujours par le modèle vision local.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Ollama,
+    Gemini,
+    Claude,
+}
+
+/// Clés API et modèles des fournisseurs cloud. Stockés dans settings.json (hors dépôt Git).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct CloudSettings {
+    pub gemini_key: String,
+    pub gemini_fast: String,
+    pub gemini_medium: String,
+    pub claude_key: String,
+    pub claude_fast: String,
+    pub claude_medium: String,
+}
+
+impl Default for CloudSettings {
+    fn default() -> Self {
+        Self {
+            gemini_key: String::new(),
+            gemini_fast: "gemini-2.5-flash-lite".into(),
+            gemini_medium: "gemini-2.5-flash".into(),
+            claude_key: String::new(),
+            claude_fast: "claude-haiku-5-5".into(),
+            claude_medium: "claude-sonnet-5-5".into(),
+        }
+    }
+}
+
+impl CloudSettings {
+    pub fn key(&self, provider: Provider) -> &str {
+        match provider {
+            Provider::Gemini => self.gemini_key.as_str(),
+            Provider::Claude => self.claude_key.as_str(),
+            Provider::Ollama => "",
+        }
+    }
+}
+
 /// Dossier de travail autorisé pour les outils fichiers.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Project {
@@ -81,6 +126,32 @@ pub struct AppSettings {
     pub vision_model: String,
     pub firebase: FirebaseConfig,
     pub mascot: Mascot,
+    pub provider: Provider,
+    pub cloud: CloudSettings,
+    /// Demande une validation pour les commandes sensibles (destructrices ou hors liste).
+    pub confirm_commands: bool,
+    /// Affiche la mascotte flottante permanente.
+    pub companion: bool,
+}
+
+impl AppSettings {
+    /// Modèle à utiliser pour un niveau, selon le fournisseur actif.
+    pub fn model_for(&self, tier: ModelTier) -> String {
+        match self.provider {
+            Provider::Ollama => self.models.for_tier(tier).to_string(),
+            Provider::Gemini | Provider::Claude => {
+                let c = &self.cloud;
+                let (fast, medium) = match self.provider {
+                    Provider::Gemini => (&c.gemini_fast, &c.gemini_medium),
+                    _ => (&c.claude_fast, &c.claude_medium),
+                };
+                match tier {
+                    ModelTier::Fast => fast.clone(),
+                    ModelTier::Medium => medium.clone(),
+                }
+            }
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -95,6 +166,10 @@ impl Default for AppSettings {
             vision_model: "qwen2.5vl:7b".into(),
             firebase: FirebaseConfig::default(),
             mascot: Mascot::default(),
+            provider: Provider::default(),
+            cloud: CloudSettings::default(),
+            confirm_commands: true,
+            companion: true,
         }
     }
 }

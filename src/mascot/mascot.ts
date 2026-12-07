@@ -8,9 +8,9 @@ import ori from "./ori.json";
 export type MascotState = "idle" | "listening" | "thinking" | "speaking" | "happy" | "error";
 
 /** Les six états de la librairie (AvatarState). */
-type LibraryState = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
+export type LibraryState = "idle" | "thinking" | "working" | "waiting" | "blocked" | "done";
 
-const LIBRARY_STATE: Record<MascotState, LibraryState> = {
+export const LIBRARY_STATE: Record<MascotState, LibraryState> = {
   idle: "idle",
   listening: "waiting", // l'utilisateur écrit ou un contexte est prêt
   thinking: "thinking", // envoi, avant le premier token
@@ -30,7 +30,10 @@ export interface Mascot {
   setBodyColor(hex: string): void;
 }
 
-export function mountMascot(host: HTMLElement): Mascot {
+/** Appelée à chaque changement, pour que la mascotte flottante suive le même état. */
+export type MascotListener = (state: MascotState, color: string) => void;
+
+export function mountMascot(host: HTMLElement, onChange?: MascotListener): Mascot {
   let state: MascotState = "idle";
   let bodyColor = DEFAULT_COLOR;
 
@@ -50,6 +53,8 @@ export function mountMascot(host: HTMLElement): Mascot {
       mood: state === "happy" ? "happy" : "neutral",
       color: state === "error" ? ERROR_COLOR : bodyColor,
     });
+    // La couleur transmise est la couleur de corps choisie ; l'erreur est recalculée par chaque fenêtre.
+    onChange?.(state, bodyColor);
   }
 
   host.dataset.mascotState = state;

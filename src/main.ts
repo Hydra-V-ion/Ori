@@ -2,7 +2,7 @@
 import "./styles.css";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   DEFAULT_COLOR,
@@ -18,6 +18,10 @@ import {
   getSettings,
   newId,
   setupStatus,
+  saveSettings,
+  setCompanion,
+  testProvider,
+  type Provider,
   openDownloadPage,
   pullModels,
   onPullEvent,
@@ -39,6 +43,15 @@ import {
 
 const ADD_PROJECT = "__add__";
 const LEVEL_LABEL: Record<Tier, string> = { fast: "Rapide", medium: "Moyen" };
+const PROVIDER_LABEL: Record<Provider, string> = { ollama: "Ollama", gemini: "Gemini", claude: "Claude" };
+/** Invites des actions rapides : le contenu à traiter est celui du contexte, des pièces jointes ou du projet. */
+const QUICK: Record<string, string> = {
+  explain: "Explique clairement ce contenu, étape par étape.",
+  debug: "Trouve l'erreur ou le bug dans ce contenu, explique sa cause et propose la correction.",
+  refactor: "Refactore ce code pour le rendre plus lisible et plus robuste, sans changer son comportement.",
+  document: "Ajoute une documentation et des commentaires utiles à ce code, sans le réécrire.",
+  summary: "Résume l'essentiel de ce contenu en quelques points.",
+};
 /** Extensions proposées dans le sélecteur de fichiers (la liste n'est qu'un filtre, pas une limite). */
 const SUPPORTED = [
   "txt", "md", "markdown", "pdf", "png", "jpg", "jpeg", "webp",
@@ -76,7 +89,12 @@ const projectRemove = $<HTMLButtonElement>("#project-remove");
 const statusDot = $<HTMLElement>("#status");
 const statusLabel = $<HTMLElement>("#status-label");
 const drop = $<HTMLElement>("#drop");
-const mascot: Mascot = mountMascot($<HTMLElement>("#mascot"));
+// Dernier état de la mascotte, renvoyé à la mascotte flottante quand elle le demande.
+let lastMascot: { state: MascotState; color: string } = { state: "idle", color: DEFAULT_COLOR };
+const mascot: Mascot = mountMascot($<HTMLElement>("#mascot"), (state, color) => {
+  lastMascot = { state, color };
+  void emit("ori://mascot", lastMascot);
+});
 
 let settings: AppSettings | null = null;
 let level: Level = "auto";
@@ -186,7 +204,7 @@ function approvalCard(t: Turn, ev: ApprovalEvent): void {
     const card = el("div", "approval");
     const head = el("div", "approval-head");
     const title = el("span", "", `Action sur « ${ev.path} »`);
-    const tag = el("span", "tag", ev.is_new ? "nouveau fichier" : "modification");
+    const tag = el("span", "tag", ev.label);
     head.append(title, tag);
 
     const pre = el("pre", "diff");
@@ -221,7 +239,10 @@ function approvalCard(t: Turn, ev: ApprovalEvent): void {
 
 function tierBadge(t: Turn, ev: Extract<ChatEvent, { type: "started" }>): void {
   const label = ev.vision ? "Vision" : LEVEL_LABEL[ev.tier];
-  t.meta.replaceChildren(el("span", "badge-tier", label), el("span", "model", ev.model));
+  const badges = [el("span", "badge-tier", label), el("span", "model", ev.model)];
+  // Un modèle cloud envoie la conversation hors de la machine : le signaler dans le fil.
+  if (ev.cloud) badges.push(el("span", "badge-cloud", "☁ cloud"));
+  t.meta.replaceChildren(...badges);
   paintTier(ev.vision ? VISION_COLOR : TIER_COLORS[ev.tier]);
 }
 
@@ -253,6 +274,23 @@ function finishTurn(): void {
   sendBtn.disabled = false;
   current = null;
   mood("happy", 2500);
+}
+
+/** Bloc terminal : commande, code de retour et sortie (texte brut, jamais interprété). */
+function terminalBlock(t: Turn, ev: Extract<ChatEvent, { type: "terminal" }>): void {
+  keepBottom(() => {
+    const block = el("div", "terminal");
+    const head = el("div", "term-head");
+    const ok = ev.code === 0;
+    head.append(
+      el("span", "term-cmd", `$ ${ev.command}`),
+      el("span", ok ? "term-code ok" : "term-code err", ev.code === null ? "interrompue" : `code ${ev.code}`),
+    );
+    block.append(head, el("pre", "term-out", ev.output || "(aucune sortie)"));
+    t.root.append(block);
+    newSegment(t);
+  });
+  mood("speaking");
 }
 
 // ───────── Événements du moteur ─────────
@@ -304,6 +342,9 @@ function handle(ev: ChatEvent): void {
     case "approval":
       approvalCard(t, ev);
       break;
+    case "terminal":
+      terminalBlock(t, ev);
+      break;
     case "done":
       finishTurn();
       break;
@@ -315,21 +356,24 @@ function handle(ev: ChatEvent): void {
 
 // ───────── Envoi ─────────
 
-async function send(): Promise<void> {
-  const text = input.value.trim();
-  if (busy || (!text && pending.length === 0)) return;
+async function send(override?: string): Promise<void> {
+  const typed = (override ?? input.value).trim();
+  if (busy || (!typed && pending.length === 0)) return;
 
   const attachments = pending;
   pending = [];
   renderAttachments();
 
   const id = newId();
-  const shown = text || "Analyse la ou les pièces jointes.";
+  const shown = typed || "Analyse la ou les pièces jointes.";
   convo.push({ role: "user", content: shown });
-  userBubble(text, attachments.map((a) => a.name));
+  userBubble(typed, attachments.map((a) => a.name));
 
-  input.value = "";
-  resize();
+  // Une action rapide ne vide pas le brouillon que l'utilisateur est en train d'écrire.
+  if (override === undefined) {
+    input.value = "";
+    resize();
+  }
   busy = true;
   sendBtn.disabled = true;
   current = assistantTurn(id);
@@ -347,6 +391,17 @@ async function send(): Promise<void> {
   } catch (e) {
     fail(String(e));
   }
+}
+
+/** Lance une action rapide avec le contenu disponible (contexte, pièces jointes, projet). */
+function quickAction(key: string): void {
+  const prompt = QUICK[key];
+  if (!prompt || busy) return;
+  if (!context && pending.length === 0 && !settings?.active_project) {
+    notice("Copie un texte, joins un fichier ou choisis un projet : l'action a besoin d'un contenu à traiter.");
+    return;
+  }
+  void send(prompt);
 }
 
 function resize(): void {
@@ -483,7 +538,9 @@ $<HTMLButtonElement>("#win-close").addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") void getCurrentWindow().hide();
+  if (e.key !== "Escape") return;
+  if (!settingsModal.hidden) closeSettings();
+  else void getCurrentWindow().hide();
 });
 
 function replayAssistant(text: string): void {
@@ -492,7 +549,25 @@ function replayAssistant(text: string): void {
   renderMarkdown(text, t.body);
 }
 
+/** Une clé est-elle saisie pour le fournisseur cloud ? */
+function cloudKeyPresent(p: Provider): boolean {
+  const c = settings?.cloud;
+  if (!c) return false;
+  return (p === "gemini" ? c.gemini_key : c.claude_key).trim() !== "";
+}
+
 async function refreshStatus(): Promise<void> {
+  const provider: Provider = settings?.provider ?? "ollama";
+  if (provider !== "ollama") {
+    // Mode cloud : pas de sonde locale, seulement la présence de la clé.
+    const ready = cloudKeyPresent(provider);
+    statusDot.dataset.ok = String(ready);
+    statusLabel.textContent = ready
+      ? `${PROVIDER_LABEL[provider]} · cloud`
+      : `${PROVIDER_LABEL[provider]} : clé manquante`;
+    setupBox.hidden = true;
+    return;
+  }
   const s = await setupStatus().catch(() => null);
   const ok = s?.ollama ?? false;
   statusDot.dataset.ok = String(ok);
@@ -513,6 +588,10 @@ let pulling = false;
 
 function renderSetup(s: SetupStatus | null): void {
   if (pulling) return;
+  if (settings && settings.provider !== "ollama") {
+    setupBox.hidden = true;
+    return;
+  }
   if (!s) {
     setupBox.hidden = false;
     setupTitle.textContent = "Ori ne répond pas";
@@ -581,8 +660,118 @@ setupRetry.addEventListener("click", () => void refreshStatus());
 
 // ───────── Démarrage ─────────
 
+// ───────── Paramètres ─────────
+
+const settingsModal = $<HTMLElement>("#settings");
+const settingsForm = $<HTMLFormElement>("#settings-form");
+const providerSel = $<HTMLSelectElement>("#s-provider");
+const testResult = $<HTMLElement>("#s-test-result");
+
+const field = (id: string): HTMLInputElement => $<HTMLInputElement>(`#${id}`);
+/** Valeur saisie, ou la valeur précédente si le champ est vide. */
+const orDefault = (value: string, fallback: string): string => value.trim() || fallback;
+
+function syncProviderFields(): void {
+  const p = providerSel.value;
+  settingsForm.querySelectorAll<HTMLElement>("fieldset.group").forEach((g) => {
+    g.hidden = g.dataset.for !== p;
+  });
+}
+
+function openSettings(): void {
+  const s = settings;
+  if (!s) return;
+  providerSel.value = s.provider;
+  field("s-ollama-url").value = s.ollama_url;
+  field("s-ollama-fast").value = s.models.fast;
+  field("s-ollama-medium").value = s.models.medium;
+  field("s-gemini-key").value = s.cloud.gemini_key;
+  field("s-gemini-fast").value = s.cloud.gemini_fast;
+  field("s-gemini-medium").value = s.cloud.gemini_medium;
+  field("s-claude-key").value = s.cloud.claude_key;
+  field("s-claude-fast").value = s.cloud.claude_fast;
+  field("s-claude-medium").value = s.cloud.claude_medium;
+  $<HTMLInputElement>("#s-companion").checked = s.companion;
+  $<HTMLInputElement>("#s-confirm").checked = s.confirm_commands;
+  testResult.textContent = "";
+  syncProviderFields();
+  settingsModal.hidden = false;
+}
+
+function closeSettings(): void {
+  settingsModal.hidden = true;
+}
+
+/** Construit les réglages depuis le formulaire, les enregistre puis applique la mascotte flottante. */
+async function saveFromForm(): Promise<AppSettings> {
+  const prev = settings;
+  if (!prev) throw new Error("réglages indisponibles");
+  const next: AppSettings = {
+    ...prev,
+    provider: providerSel.value as Provider,
+    ollama_url: orDefault(field("s-ollama-url").value, prev.ollama_url),
+    models: {
+      fast: orDefault(field("s-ollama-fast").value, prev.models.fast),
+      medium: orDefault(field("s-ollama-medium").value, prev.models.medium),
+    },
+    cloud: {
+      gemini_key: field("s-gemini-key").value.trim(),
+      gemini_fast: orDefault(field("s-gemini-fast").value, prev.cloud.gemini_fast),
+      gemini_medium: orDefault(field("s-gemini-medium").value, prev.cloud.gemini_medium),
+      claude_key: field("s-claude-key").value.trim(),
+      claude_fast: orDefault(field("s-claude-fast").value, prev.cloud.claude_fast),
+      claude_medium: orDefault(field("s-claude-medium").value, prev.cloud.claude_medium),
+    },
+    confirm_commands: $<HTMLInputElement>("#s-confirm").checked,
+    companion: $<HTMLInputElement>("#s-companion").checked,
+  };
+  await saveSettings(next);
+  settings = next;
+  if (next.companion !== prev.companion) await setCompanion(next.companion);
+  return next;
+}
+
+settingsForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await saveFromForm();
+    closeSettings();
+    renderProjects();
+    await refreshStatus();
+  } catch (err) {
+    testResult.textContent = String(err);
+  }
+});
+
+providerSel.addEventListener("change", syncProviderFields);
+$<HTMLButtonElement>("#s-cancel").addEventListener("click", closeSettings);
+$<HTMLButtonElement>("#settings-close").addEventListener("click", closeSettings);
+$<HTMLButtonElement>("#open-settings").addEventListener("click", openSettings);
+
+$<HTMLButtonElement>("#s-test").addEventListener("click", async () => {
+  // Le test lit les réglages enregistrés : on enregistre d'abord ce qui est saisi.
+  testResult.textContent = "Enregistrement puis test…";
+  try {
+    await saveFromForm();
+    testResult.textContent = await testProvider(providerSel.value as Provider);
+    await refreshStatus();
+  } catch (err) {
+    testResult.textContent = String(err);
+  }
+});
+
+document.querySelectorAll<HTMLButtonElement>("#quick .quick-btn").forEach((b) => {
+  b.addEventListener("click", () => quickAction(b.dataset.action ?? ""));
+});
+
 async function boot(): Promise<void> {
   await onChatEvent(handle);
+
+  // Événements venus de la mascotte flottante et du menu de la barre de la mascotte.
+  await listen("ori://mascot-ask", () => void emit("ori://mascot", lastMascot));
+  await listen("ori://focus-input", () => input.focus());
+  await listen("ori://focus-project", () => projectSel.focus());
+  await listen("ori://open-settings", () => openSettings());
 
   // Conversation transférée depuis la fenêtre rapide.
   await listen<OpenPayload>("ori://open-conversation", ({ payload }) => {

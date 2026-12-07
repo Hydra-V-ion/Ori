@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Tier = "fast" | "medium";
+export type Provider = "ollama" | "gemini" | "claude";
 export type Role = "user" | "assistant";
 
 export interface ChatMessage {
@@ -29,11 +30,12 @@ export interface ChatRequest {
 
 /** Événements `ori://chat` (champs en snake_case, comme côté Rust). */
 export type ChatEvent =
-  | { type: "started"; id: string; tier: Tier; model: string; vision: boolean }
+  | { type: "started"; id: string; tier: Tier; model: string; vision: boolean; cloud: boolean }
   | { type: "delta"; id: string; text: string }
   | { type: "tool"; id: string; name: string; label: string }
   | { type: "toolresult"; id: string; name: string; ok: boolean; message: string; undo_id: number | null }
-  | { type: "approval"; id: string; approval_id: string; path: string; is_new: boolean; diff: string[] }
+  | { type: "approval"; id: string; approval_id: string; path: string; label: string; diff: string[] }
+  | { type: "terminal"; id: string; command: string; code: number | null; output: string }
   | { type: "done"; id: string }
   | { type: "error"; id: string; message: string };
 
@@ -47,6 +49,16 @@ export interface Models {
   medium: string;
 }
 
+/** Clés et modèles des fournisseurs cloud (les clés ne quittent pas ta machine, sauf vers le fournisseur). */
+export interface CloudSettings {
+  gemini_key: string;
+  gemini_fast: string;
+  gemini_medium: string;
+  claude_key: string;
+  claude_fast: string;
+  claude_medium: string;
+}
+
 export interface AppSettings {
   shortcut: string;
   hide_spotlight_on_blur: boolean;
@@ -57,6 +69,10 @@ export interface AppSettings {
   vision_model: string;
   firebase: { project_id: string; api_key: string; user_id: string };
   mascot: { color: string; shape: string };
+  provider: Provider;
+  cloud: CloudSettings;
+  confirm_commands: boolean;
+  companion: boolean;
 }
 
 export interface OpenPayload {
@@ -115,3 +131,17 @@ export const openDownloadPage = (): Promise<void> => invoke("open_download_page"
 
 export const onPullEvent = (cb: (ev: PullEvent) => void): Promise<UnlistenFn> =>
   listen<PullEvent>("ori://pull", (e) => cb(e.payload));
+
+export const saveSettings = (settings: AppSettings): Promise<void> => invoke("save_settings", { settings });
+
+export const testProvider = (provider: Provider): Promise<string> => invoke("test_provider", { provider });
+
+export const setCompanion = (visible: boolean): Promise<void> => invoke("set_companion", { visible });
+
+export const showMainFocus = (): Promise<void> => invoke("show_main_focus");
+
+export const openSettingsWindow = (): Promise<void> => invoke("open_settings");
+
+export const quitApp = (): Promise<void> => invoke("quit_app");
+
+export const toggleSpotlight = (): Promise<void> => invoke("toggle_spotlight");
